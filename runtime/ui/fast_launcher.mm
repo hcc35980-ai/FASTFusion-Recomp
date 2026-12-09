@@ -677,6 +677,33 @@ void fsrdl_rows() {}
 void fsrdl_popup() {}
 #endif
 
+// The GAME page's quick settings: the ones a controller player looks for first (user 2026-12-10: Auto accelerate,
+// Unlock everything and Coins were hard to find on the other pages)
+static void rows_quick() {
+    {   static const char *const aa[] = {"Off", "Semi", "Full"};
+        int a = g_settings.auto_accel;
+        if (combo("Auto accelerate", "Off: as normal. Semi: hold Accelerate for 3 seconds and it stays on until you Brake, press Accelerate again, or the race ends. Full: your ship always accelerates in a race, so you can focus on steering, boosting and phase shifting.", &a, aa, 3))
+            g_settings.auto_accel = a;
+    }
+    static bool ask_unlock;
+    static int unlocked = 2;  // (2: not pressed yet)
+    static const char *const said[] = {"Could not write the save file.", "Start the game once first, so it makes a save.", "Everything was already unlocked.", "Done: every league, cup, track and vehicle is unlocked."};
+    if (button_row("Unlock everything", unlocked != 2 ? said[unlocked + 2] : "Opens every league, cup and track and all 15 vehicles in your save, with coins to fuse ships and buy songs. Your times and trophies stay. Cannot be undone from here.",
+                   ask_unlock ? "Press again to confirm" : "Unlock all")) {
+        if (ask_unlock) unlocked = fast_unlock_all();
+        ask_unlock = !ask_unlock;
+    }
+    static int coins_added = 2, coins_presses;  // (2: not pressed yet)
+    static char coins_said[96];
+    if (coins_added == 1) snprintf(coins_said, sizeof coins_said, "Done: %d million coins added.", coins_presses);
+    static const char *const coins_err[] = {"Could not write the save file.", "Start the game once first, so it makes a save."};
+    if (button_row("Coins", coins_added == 2 ? "Adds 1,000,000 coins to your save, to fuse ships and buy songs. Press again for more."
+                            : coins_added == 1 ? coins_said : coins_err[coins_added + 2], "Add 1 million")) {
+        coins_added = fast_add_coins();
+        if (coins_added == 1) coins_presses++;
+    }
+}
+
 void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     text(F_body, C_DIM, ImVec2(x0, y0), k_subs[P_PLAY]);
     float cy = y0 + 46 * S, cw = (w - 40 * S) * 0.5f, ch = h - 46 * S;
@@ -684,6 +711,8 @@ void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     ImGui::BeginChild("status", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
     section("GAME FILES");
     rows_game_files(win, cw);
+    section("QUICK SETTINGS");
+    rows_quick();
     section("THIS PC");
     info_row("Graphics card", vk_gpu_name());
     info_row("Display", g_display.c_str());
@@ -699,7 +728,8 @@ void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     info_row("Steer", "W A S D    (left stick)");
     info_row("Lean left / right", "1  /  3    (ZL / ZR)");
     info_row("Jump / Switch phase", "Q  /  L    (L / X)");
-    info_row("In-game menu", "F1 or Esc");
+    info_row("In-game menu", "F1 or Esc    (Home, or Back + Start)");
+    info_row("Quit from the title", "B    (Return to Launcher / Quit)");
     info_row("Version", fast_version());
     ImGui::EndChild();
 }
@@ -740,11 +770,6 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         i = g_settings.rumble_strength <= 25 ? 0 : g_settings.rumble_strength <= 50 ? 1 : g_settings.rumble_strength <= 75 ? 2 : 3;
         if (combo("Vibration strength", "How strong the rumble is.", &i, str, 4)) g_settings.rumble_strength = (i + 1) * 25;
         toggle("Background input", "The controller keeps working while the window is not in front.", &g_settings.bg_input);
-        {   static const char *const aa[] = {"Off", "Semi", "Full"};
-            int a = g_settings.auto_accel;
-            if (combo("Auto accelerate", "Off: as normal. Semi: hold Accelerate for 3 seconds and it stays on until you Brake, press Accelerate again, or the race ends. Full: your ship always accelerates in a race, so you can focus on steering, boosting and phase shifting.", &a, aa, 3))
-                g_settings.auto_accel = a;
-        }
         section("BINDINGS");
         if (button_row("Keyboard", "Put every key back to its default.", "Reset keys")) bind_reset(BIND_DEV_KEY);
         if (button_row("Controller", "Put every controller button back to its default.", "Reset buttons")) {
@@ -871,7 +896,7 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     case P_GENERAL: {
         section("DEFAULTS");
         static bool ask;
-        if (button_row("All settings", "Put every setting and binding back to its default.", ask ? "Click again to confirm" : "Reset everything")) {
+        if (button_row("All settings", "Put every setting and binding back to its default.", ask ? "Press again to confirm" : "Reset everything")) {
             if (ask) {
                 for (int pg = 0; pg < P_N; pg++) reset_page(pg, win);
             }
@@ -899,29 +924,11 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         snprintf(buf, sizeof buf, "%.1f MB", g_cache_bytes / 1048576.0);
         info_row("Cache size", buf);
         static bool ask_cache;
-        if (button_row("Shader cache", "Delete the saved shaders. The next run compiles them again (a slower first race).", ask_cache ? "Click again to confirm" : "Clear cache")) {
+        if (button_row("Shader cache", "Delete the saved shaders. The next run compiles them again (a slower first race).", ask_cache ? "Press again to confirm" : "Clear cache")) {
             if (ask_cache) dir_clear(cache_dir()), g_cache_bytes = -1;
             ask_cache = !ask_cache;
         }
         if (button_row("Cache folder", "Where compiled shaders are kept.", "Open")) open_folder(cache_dir());
-        section("GAME PROGRESS");
-        static bool ask_unlock;
-        static int unlocked = 2;  // (2: not pressed yet)
-        static const char *const said[] = {"Could not write the save file.", "Start the game once first, so it makes a save.", "Everything was already unlocked.", "Done: every league, cup, track and vehicle is unlocked."};
-        if (button_row("Unlock everything", unlocked != 2 ? said[unlocked + 2] : "Opens every league, cup and track and all 15 vehicles in your save, with coins to fuse ships and buy songs. Your times and trophies stay. Cannot be undone from here.",
-                       ask_unlock ? "Click again to confirm" : "Unlock all")) {
-            if (ask_unlock) unlocked = fast_unlock_all();
-            ask_unlock = !ask_unlock;
-        }
-        static int coins_added = 2, coins_presses;  // (2: not pressed yet)
-        static char coins_said[96];
-        if (coins_added == 1) snprintf(coins_said, sizeof coins_said, "Done: %d million coins added.", coins_presses);
-        static const char *const coins_err[] = {"Could not write the save file.", "Start the game once first, so it makes a save."};
-        if (button_row("Coins", coins_added == 2 ? "Adds 1,000,000 coins to your save, to fuse ships and buy songs. Press again for more."
-                                : coins_added == 1 ? coins_said : coins_err[coins_added + 2], "Add 1 million")) {
-            coins_added = fast_add_coins();
-            if (coins_added == 1) coins_presses++;
-        }
         break;
     }
     }

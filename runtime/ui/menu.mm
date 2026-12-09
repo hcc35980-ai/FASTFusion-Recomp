@@ -130,11 +130,16 @@ static int g_ask = -1;  // the bar's Reset or Quit asked (render thread): ask_po
 // being drawn (runtime/nvn/vulkan/exec.c g_fast_title_ms).
 enum { ASK_EXIT = BAR_N };
 static std::atomic<bool> g_exit_asked{false};  // (the event thread's B; the render thread opens the question)
-extern "C" uint64_t g_fast_title_ms, g_fast_title2_ms;
+extern "C" uint64_t g_fast_title_ms, g_fast_title2_ms, g_fusion_title_ms, g_fusion_title2_ms;
+// FAST Fusion: B on the title asks Cancel / Return to Launcher / Quit - the menu's own Quit question, alone (user
+// 2026-12-10: there was no way out from the game's screen with a controller)
+static bool g_ask_from_title;
 extern "C" bool game_is_las(void);
 static bool fast_title_showing(void) {
     uint64_t now = SDL_GetTicks();
-    return !game_is_las() && g_fast_title_ms && g_fast_title2_ms && now - g_fast_title_ms < 250 && now - g_fast_title2_ms < 250;
+    if (game_is_las()) return false;
+    if (g_fusion_title_ms && g_fusion_title2_ms && now - g_fusion_title_ms < 250 && now - g_fusion_title2_ms < 250) return true;
+    return g_fast_title_ms && g_fast_title2_ms && now - g_fast_title_ms < 250 && now - g_fast_title2_ms < 250;
 }
 static void exit_take(void) {
     static const char *test = getenv("LARECOMP_TITLE_EXIT");  // (test: ask / yes, 120 frames into the title screen)
@@ -142,7 +147,7 @@ static void exit_take(void) {
     if (test && fast_title_showing() && ++seen == 120) g_exit_asked.store(true);
     if (!g_exit_asked.exchange(false) || g_ask >= 0 || g_open.load()) return;
     LOG("[menu] title screen: exit asked\n");
-    g_ask = ASK_EXIT;
+    g_ask = BAR_QUIT, g_ask_from_title = true;
     set_open(true);
     g_page = -1;  // (over the bar)
 }
@@ -1150,7 +1155,10 @@ static void ask_popup(float scale) {
         }
 #endif
     }
-    if (done) g_ask = -1, frames = 0, ImGui::CloseCurrentPopup();
+    if (done) {
+        g_ask = -1, frames = 0, ImGui::CloseCurrentPopup();
+        if (g_ask_from_title) g_ask_from_title = false, set_open(false);  // (back to the game's title, no menu)
+    }
     ImGui::EndPopup();
 }
 
@@ -2403,7 +2411,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     } else if (open) {
         // A page open: the bar goes up and the page has the whole screen (user 2026-11-03); B brings the bar down again
         int page = g_page.load();
-        if (page < 0 && g_ask != ASK_EXIT) bar_draw(io, scale);  // (the title screen's question stands alone)
+        if (page < 0 && g_ask != ASK_EXIT && !g_ask_from_title) bar_draw(io, scale);  // (the title screen's question stands alone)
         if (page < 0) ask_popup(scale), notice_popup(scale);
         else g_bar_t0 = -1;
         static int shown = -1;  // (a page just opened takes ImGui's focus)

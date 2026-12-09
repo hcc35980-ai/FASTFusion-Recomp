@@ -73,6 +73,8 @@ bool g_debug_frame;
 // on the loading screens too) and the 1024x241 one only the title screen has. The menu asks "Exit game?" on B there
 // (runtime/ui/menu.mm); the game has no screen state we know of to read instead.
 uint64_t g_fast_title_ms, g_fast_title2_ms;
+// FAST Fusion's title screen ("press A"): two textures drawn there and nowhere else (menus, races; LARECOMP_TEXSET)
+uint64_t g_fusion_title_ms, g_fusion_title2_ms;
 uint64_t g_fast_race_ms[3];  // FAST RMX / Fusion: race HUD textures last sampled (runtime/hle/input.c fast_auto_accel)
 static char stats_text[2048];
 void vk_collect_dead(void);
@@ -6168,6 +6170,8 @@ static void texture_info(int stage, ShaderInfo *si, int i, VkDescriptorImageInfo
         if (etex) {
         if (etex->width == 1700 && etex->height == 300) g_fast_title_ms = SDL_GetTicks();
         else if (etex->width == 1024 && etex->height == 241) g_fast_title2_ms = SDL_GetTicks();
+        else if (etex->width == 316 && etex->height == 48) g_fusion_title_ms = SDL_GetTicks();
+        else if (etex->width == 4096 && etex->height == 1024) g_fusion_title2_ms = SDL_GetTicks();
         {   // test: LARECOMP_TEXSET=<frame>,<frame>,... logs every texture size sampled in those frames
             static int ts_init; static const char *ts;
             if (!ts_init) ts_init = 1, ts = getenv("LARECOMP_TEXSET");
