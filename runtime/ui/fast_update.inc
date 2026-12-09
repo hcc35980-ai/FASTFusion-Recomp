@@ -320,10 +320,12 @@ bool upd_popup() {
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 190));
     ImGui::PushStyleColor(ImGuiCol_Border, C_ACC);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 2.0f);
-    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     if (!open) return false;
+    popup_nav_begin(st == UPD_FAILED ? "upd-failed" : "upd-busy", 0);
+    if (g_nav.back && st == UPD_FAILED) g_upd_state = UPD_AVAILABLE, ImGui::CloseCurrentPopup();  // (B: Close)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetWindowPos();
     float x = p.x + 50 * S, W = sz.x - 100 * S, y = p.y + 34 * S;
@@ -356,6 +358,7 @@ bool upd_popup() {
         static int done_frames;
         if (st == UPD_DONE && ++done_frames > 40) restart = true;  // (the "Done" line is seen for a moment)
     }
+    popup_nav_end();
     ImGui::EndPopup();
     return restart;
 }

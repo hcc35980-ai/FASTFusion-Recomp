@@ -8711,7 +8711,8 @@ static VkPipeline post_pipeline_kind(const char *fs, int kind, VkFormat dsfmt, V
                                                  .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-    VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xF};
+    // (kind 3: the alpha alone, the colour kept)
+    VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = kind == 3 ? VK_COLOR_COMPONENT_A_BIT : 0xFu};
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1,
                                               .pAttachments = &cba};
     VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
@@ -8843,7 +8844,7 @@ static void post_pass(VkCommandBuffer cb, const char *fs, const VkImageView *src
 // sten / kind (g_vk.smaa_stencil): kind 1 clears sten and writes 1 where the pass draws, kind 2 draws only there
 static void post_pass_ex(VkCommandBuffer cb, const char *fs, const VkImageView *srcs, int n, TexBackend *dst, const float pc[8],
                          bool clear, TexBackend *sten, int kind) {
-    if (!sten) kind = 0;
+    if (!sten && kind != 3) kind = 0;
     uint32_t aw = post_area_w && post_area_w < dst->width ? post_area_w : dst->width;
     uint32_t ah = post_area_h && post_area_h < dst->height ? post_area_h : dst->height;
     // (before the rendering begins: created inside it, the NVIDIA driver crashed)
@@ -8856,7 +8857,7 @@ static void post_pass_ex(VkCommandBuffer cb, const char *fs, const VkImageView *
     VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {aw, ah}},
                           .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
     VkRenderingAttachmentInfo sa = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    if (kind) {
+    if (kind == 1 || kind == 2) {
         static const VkComponentMapping id = {0};
         sa.imageView = vk_image_view(sten, VK_IMAGE_VIEW_TYPE_2D, sten->format, 0, 1, 0, 1, id, sten->aspect);
         sa.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -9045,6 +9046,13 @@ static void dlss_resolve(const TexRefRec *t, const float *f, uint32_t reset) {
                     .ow = d->width, .oh = d->height, .jx = f[0] * kx, .jy = f[1] * ky, .mvx = f[2] * kx, .mvy = f[3] * ky,
                     .reset = reset != 0, .dt_ms = dt_ms};
         if (z->width >= s->width && z->height >= s->height && m->width >= s->width && vk_fsr_upscale(cb, &in)) {
+            // FSR writes colour only: an image the game composites by its alpha (the menus' 3D ship, FAST Fusion) came
+            // out see-through, only its highlights left. Its own alpha put back (user report 2026-12-10).
+            static const VkComponentMapping aid = {0};
+            VkImageView av = vk_image_view(s, VK_IMAGE_VIEW_TYPE_2D, s->format, 0, 1, 0, 1, aid, VK_IMAGE_ASPECT_COLOR_BIT);
+            float apc[8] = {f[0] / (float)st_->width, f[1] / (float)st_->height, 0, 0, 0, 0, (float)d->width, (float)d->height};
+            vk_full_barrier(cb);  // (after FSR's own work on the output)
+            post_pass_ex(cb, "alpha.frag", &av, 1, d, apc, false, NULL, 3);
             ss_forget();
             return;
         }

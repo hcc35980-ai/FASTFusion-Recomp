@@ -158,23 +158,29 @@ void fsrdl_popup() {
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 190));
     ImGui::PushStyleColor(ImGuiCol_Border, C_ACC);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 2.0f);
-    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     if (!open) return;
+    popup_nav_begin(st == FSRDL_LICENSE ? "fsr-licence" : st == FSRDL_FAILED ? "fsr-failed" : st == FSRDL_DONE ? "fsr-done" : "fsr-busy",
+                    st == FSRDL_LICENSE ? 1 : 0);  // (each view its own: the licence starts on Cancel)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetWindowPos();
     float x = p.x + 50 * S, W = sz.x - 100 * S, y = p.y + 34 * S, by = p.y + sz.y - 84 * S;
     text(F_nav, C_TEXT, ImVec2(x, y), st == FSRDL_LICENSE ? "AMD FSR 4 - AMD'S LICENCE" : "AMD FSR 4");
     y += 70 * S;
     auto close = [&]() { g_fsrdl_state = FSRDL_NONE; ImGui::CloseCurrentPopup(); };
+    if (g_nav.back && (st == FSRDL_LICENSE || st == FSRDL_FAILED || st == FSRDL_DONE)) close();  // (B: Cancel / Close)
     if (st == FSRDL_LICENSE) {
         text(F_small, C_DIM, ImVec2(x, y), "FSR is AMD's software. To download it, please read and accept AMD's licence:");
+        static const char *hint = "Scroll: stick or D-pad, LB / RB a page";
+        text(F_small, C_DIM, ImVec2(x + W - text_w(F_small, hint), y), hint);
         y += 40 * S;
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(255, 255, 255, 12));
-        ImGui::BeginChild("##lic", ImVec2(W, by - y - 24 * S), 0, 0);
+        ImGui::BeginChild("##lic", ImVec2(W, by - y - 24 * S), 0, ImGuiWindowFlags_NoNav);
         ImGui::PushFont(F_small);
+        popup_nav_scroll();  // (Up / Down: reads the licence)
         ImGui::PushTextWrapPos(0);
         { std::lock_guard<std::mutex> l(g_fsrdl_mu); ImGui::TextUnformatted(g_fsrdl_shown.c_str(), g_fsrdl_shown.c_str() + g_fsrdl_shown.size()); }
         ImGui::PopTextWrapPos();
@@ -212,5 +218,6 @@ void fsrdl_popup() {
         dl->AddRectFilled(ImVec2(x, y), ImVec2(x + W * pct / 100.0f, y + 16 * S), C_ACC);
         text(F_small, C_DIM, ImVec2(x, y + 44 * S), "About 36 MB. Please keep this window open.");
     }
+    popup_nav_end();
     ImGui::EndPopup();
 }

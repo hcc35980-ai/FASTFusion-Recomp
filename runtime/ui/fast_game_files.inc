@@ -571,7 +571,7 @@ void setup_popup(SDL_Window *win, bool ready) {
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 190));
     ImGui::PushStyleColor(ImGuiCol_Border, C_ACC);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 2.0f);
-    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     if (!open) return;
@@ -583,6 +583,8 @@ void setup_popup(SDL_Window *win, bool ready) {
     bool have = g_game_state == G_OK, working = imp == IMP_RUNNING || bs == BLD_RUNNING;
     std::string step, why;
     { std::lock_guard<std::mutex> l(g_build_mu); step = g_build_step; why = g_build_why; }
+    popup_nav_begin(id, 0);  // (a controller: Left / Right between the buttons, A presses)
+    if (working) g_nav.act = false;  // (its buttons are greyed out meanwhile)
     text(F_nav, C_TEXT, ImVec2(x, y), "FIRST-TIME SETUP");
     text(F_small, C_DIM, ImVec2(x, y + 44 * S), "Two steps, done once. After that the game starts straight away.");
     y += 96 * S;
@@ -632,5 +634,6 @@ void setup_popup(SDL_Window *win, bool ready) {
     text(F_small, failed ? bad : C_TEXT, ImVec2(bx, y), line.c_str());
     if (failed && gamebuild_available() && flat_button("Try again", ImVec2(x + W - 200 * S, y + 30 * S), ImVec2(200 * S, 50 * S))) build_start();
     if (working) text(F_small, C_DIM, ImVec2(bx, p.y + sz.y - 50 * S), "Please keep this window open. You can keep using your PC meanwhile.");
+    popup_nav_end();
     ImGui::EndPopup();
 }

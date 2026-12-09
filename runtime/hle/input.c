@@ -439,9 +439,11 @@ static bool pad_at_rest(void) {
     int32_t lx = pad_lx, ly = pad_ly, rx = pad_rx, ry = pad_ry;
     return !pad_buttons && abs(lx) < 8000 && abs(ly) < 8000 && abs(rx) < 8000 && abs(ry) < 8000;
 }
+static bool pad_pressed;  // player 1's controller was used since it became player 1
 static void use_pad(SDL_JoystickID id, const char *why) {
     SDL_Gamepad *g = SDL_GetGamepadFromID(id);
     if (!g || g == pad) return;
+    pad_pressed = false;
     if (pad) {
         led_restore("controller changed");
         SDL_RumbleGamepad(pad, 0, 0, 0);
@@ -491,6 +493,22 @@ static void open_pad(SDL_JoystickID id) {
 }
 
 bool input_gamepad_connected(void) { return pad != NULL; }
+
+// Another player's controller pressed while player 1's was never used: it becomes player 1, the idle one takes its
+// slot. Every controller connected at the start gets a player, and one controller can be listed twice (Steam Input,
+// DS4Windows and the like add a virtual Xbox 360 pad): the one that is really held must not end up player 2, where
+// a one-player race ignores it (user 2026-12-10).
+static void take_player1(SDL_JoystickID id) {
+    SDL_Gamepad *g = SDL_GetGamepadFromID(id), *old = pad;
+    int s = xpad_slot(g);
+    if (!s || pad_pressed) return;
+    use_pad(id, " (pressed first: player 1)");
+    if (old) {
+        atomic_store(&xpad[s], old);
+        LOG("[input] player %d: %s\n", s + 1, SDL_GetGamepadName(old));
+        style_events_signal();
+    }
+}
 
 // touch screens: the on-screen controls (runtime/ui/mobile/touch_controls.mm)
 #if PLAT_TOUCH
@@ -561,9 +579,12 @@ void input_handle_event(const SDL_Event *e) {
         break;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (e->gbutton.down && e->gbutton.which != TEST_DEVICE && !host_test && !xpad_slot(SDL_GetGamepadFromID(e->gbutton.which)))
-            use_pad(e->gbutton.which, " (switched)");
+        if (e->gbutton.down && e->gbutton.which != TEST_DEVICE && !host_test) {
+            if (!xpad_slot(SDL_GetGamepadFromID(e->gbutton.which))) use_pad(e->gbutton.which, " (switched)");
+            else take_player1(e->gbutton.which);
+        }
         if (pad && e->gbutton.which != TEST_DEVICE && e->gbutton.which != SDL_GetGamepadID(pad)) break;  // (another pad)
+        if (e->gbutton.down) pad_pressed = true;
         if (e->gbutton.down && !host_test) touch_pad_used();  // (the touch controls hide)
         if (!host_test || e->gbutton.which == TEST_DEVICE) {  // (the press as the event has it, before reading the pad)
             uint64_t b = pad_bits(e->gbutton.button);
@@ -578,7 +599,9 @@ void input_handle_event(const SDL_Event *e) {
 #endif
             && !xpad_slot(SDL_GetGamepadFromID(e->gaxis.which)))
             use_pad(e->gaxis.which, " (switched)");
+        else if (!host_test && abs(e->gaxis.value) > 24000) take_player1(e->gaxis.which);
         if (pad && e->gaxis.which != SDL_GetGamepadID(pad)) break;  // (another pad's stick: not the game's)
+        if (abs(e->gaxis.value) > 24000) pad_pressed = true;
         if ((e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
             !host_test) {  // (the triggers as buttons: past half way)
             static bool trig[2];

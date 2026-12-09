@@ -179,6 +179,45 @@ void nav_begin(bool live) {
     if (n.prev_count > 0 && n.focus >= n.prev_count) n.focus = n.prev_count - 1;
 }
 void nav_end() { g_nav.screen = g_nav.live = false, g_nav.dx = g_nav.tab = 0, g_nav.act = g_nav.back = false; }
+// `id`: one string literal per view of the popup (compared by address). A popup's own controller focus (the page's is off while a popup is open): its buttons are one row, Left / Right
+// between them, A presses, g_nav.back is B. The focus starts on button `start` when the popup opens, and A does
+// nothing until it was let go (the press that opened the popup, held, must not press a button in it).
+void popup_nav_begin(const char *id, int start) {
+    static const char *last_id;
+    static int last_frame = -10;
+    static bool armed;
+    int fc = ImGui::GetFrameCount();
+    bool first = last_id != id || fc > last_frame + 1;
+    last_id = id, last_frame = fc;
+    int keep = g_nav.focus;
+    nav_begin(true);
+    g_nav.focus = first ? start : keep;  // (Up / Down are not the popup's: a popup has one row of buttons)
+    if (first) armed = false;
+    if (!ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) && !ImGui::IsKeyDown(ImGuiKey_Enter) && !ImGui::IsKeyDown(ImGuiKey_KeypadEnter)) armed = true;
+    if (!armed || first) g_nav.act = false;
+    if (first) g_nav.back = false;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);  // (this focus, not ImGui's own navigation: one press, one button)
+}
+void popup_nav_end() {
+    FocusNav &n = g_nav;
+    if (n.count > 0) {  // (Left past the first button: the last, Right past the last: the first)
+        if (n.focus < 0) n.focus = n.count - 1;
+        if (n.focus >= n.count) n.focus = 0;
+    }
+    ImGui::PopItemFlag();
+    nav_end();
+}
+// Up / Down (D-pad, either stick, the arrow keys) held: scrolls the current child window
+void popup_nav_scroll() {
+    auto down = [](ImGuiKey a, ImGuiKey b, ImGuiKey c) { return ImGui::IsKeyDown(a) || ImGui::IsKeyDown(b) || ImGui::IsKeyDown(c); };
+    float d = (down(ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow) || ImGui::IsKeyDown(ImGuiKey_GamepadRStickDown) ? 1.0f : 0.0f) -
+              (down(ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow) || ImGui::IsKeyDown(ImGuiKey_GamepadRStickUp) ? 1.0f : 0.0f);
+    if (d != 0) ImGui::SetScrollY(ImGui::GetScrollY() + d * 2800 * S * ImGui::GetIO().DeltaTime);
+    // LB / RB (Page Up / Page Down): a page at a time (user 2026-12-10: the licence must be quick to scroll)
+    float pg = (ImGui::IsKeyPressed(ImGuiKey_GamepadR1) || ImGui::IsKeyPressed(ImGuiKey_PageDown) ? 1.0f : 0.0f) -
+               (ImGui::IsKeyPressed(ImGuiKey_GamepadL1) || ImGui::IsKeyPressed(ImGuiKey_PageUp) ? 1.0f : 0.0f);
+    if (pg != 0) ImGui::SetScrollY(ImGui::GetScrollY() + pg * ImGui::GetWindowHeight() * 0.9f);
+}
 // the next control in the list: true when it has the focus
 bool nav_item() {
     FocusNav &n = g_nav;
@@ -1062,6 +1101,9 @@ extern "C" const char *fast_launcher_run(const char *root) {
     st.Colors[ImGuiCol_NavCursor] = ImVec4(1, 0.2f, 0.5f, 1);
     st.Colors[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
     ImGui_ImplSDL3_InitForVulkan(win);
+    // every controller drives the menus, not only the first one listed (one pad can be listed twice: Steam Input or
+    // DS4Windows add a virtual Xbox 360 pad, and the idle copy listed first left the real one dead; user 2026-12-10)
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll);
     vk_imgui_backend_init();
 
     enum { SCR_TITLE, SCR_SETTINGS };
@@ -1173,7 +1215,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
             static int sel;
             if (sel >= NI) sel = NI - 1;
             int act = -1;
-            if (ready) {  // (not under the setup box)
+            if (ready && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {  // (not under the setup or update box)
                 if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) || ImGui::IsKeyPressed(ImGuiKey_S)) sel = (sel + 1) % NI;
                 if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickUp) || ImGui::IsKeyPressed(ImGuiKey_W)) sel = (sel + NI - 1) % NI;
                 if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown)) act = sel;

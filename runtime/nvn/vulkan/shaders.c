@@ -374,6 +374,17 @@ static const char *builtin_src(const char *name, int *stage) {
     // it is (over the jitter's 16 positions every output pixel gets near ones: detail above the input's size), the
     // history is clipped to the neighbourhood's mean +- 1.25 deviations (what is no longer there fades in a few
     // frames instead of trailing). Colours are compressed (x / (1 + max)) while they are mixed: HDR highlights.
+    if (!strcmp(name, "alpha.frag")) {  // (FSR keeps no alpha: the frame's own, put back - exec.c dlss_resolve)
+        *stage = STAGE_FRAGMENT;
+        return "#version 450\n"
+               "layout(set = 0, binding = 0) uniform sampler2D cur;\n"
+               "layout(push_constant) uniform P { vec4 a; vec4 b; } p;\n"
+               "layout(location = 0) out vec4 o;\n"
+               "void main() {\n"
+               "  vec2 uv = gl_FragCoord.xy / p.b.zw + p.a.xy;\n"
+               "  o = vec4(0.0, 0.0, 0.0, textureLod(cur, uv, 0.0).a);\n"
+               "}\n";
+    }
     if (!strcmp(name, "taa.frag")) {
         *stage = STAGE_FRAGMENT;
         return "#version 450\n"
