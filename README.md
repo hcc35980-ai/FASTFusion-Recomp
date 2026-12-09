@@ -13,6 +13,10 @@
   <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Download the latest release</b></a>
 </p>
 
+<p align="center">
+  <a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 ![Racing through the canyon in FAST Fusion Recomp](docs/fusion/images/race-canyon-3.jpg)
 
 > [!IMPORTANT]
@@ -56,7 +60,7 @@
 - **One program:** a title screen with PLAY, SETTINGS and QUIT that also sets the game up the first time.
 - **Self-repairing game files.** If unpacking was interrupted, files went missing, or an update changed how the
   game is unpacked, the program notices and unpacks your `.nup` again by itself.
-- **Built-in updater**, and support for [RecompLauncher](https://recomplauncher.com).
+- **Built-in updater**, and support for [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp).
 - **Plain-language crash screen** that says what went wrong (missing files, out of graphics memory, ...).
 - **Portable:** everything stays in the folder next to the program.
 
@@ -159,7 +163,7 @@ Only the base game 1.0.0 is supported. Other versions are refused with a clear m
 
 ## RecompLauncher
 
-The release carries a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com) can install the game,
+The release carries a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp) can install the game,
 ask for your `.nup`, run the one-time setup and show the main settings. Under RecompLauncher all data goes to its
 `recompdata` folder.
 
