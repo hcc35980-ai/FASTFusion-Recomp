@@ -1099,6 +1099,10 @@ double output_scale_dynamic_hold_fps(void) { return g_hold_dt > 0 ? 1000 / g_hol
 // shaders are told the real pixel grid (maxwell/translate.c ao_grid_fix). By the allocation scale `al`, which Dynamic
 // resolution keeps (no reallocation at its steps). LARECOMP_AO_SCALE=<n> (test): n times the Switch's size.
 float output_scale_ao(float al) {
+    // Link's Awakening's: its AO is picked by format and size (R8 / small D24S8, 16:9), and FAST Fusion's own R8
+    // 960x540 / 560x315 targets matched (FAST RMX: its shadow target, shifted into blue patches above 1x, 2026-12-10)
+    extern bool game_is_las(void);
+    if (!game_is_las()) return 0;
     static int mode = -1;  // (-1: unread, 0: the setting, 1: scaled with the frame, 2: LARECOMP_AO_SCALE)
     static float test;
     if (mode < 0) {
@@ -1114,6 +1118,10 @@ float output_scale_ao(float al) {
 // The game's shadow map: one 2048x2048 D24S8 render target for the whole scene (2D, not multisampled). Lit shaders take
 // four compare taps one texel apart, in the game's texel size (maxwell/translate.c shadow_taps).
 bool output_scale_is_shadow_map(uint32_t target, uint32_t samples, uint32_t w, uint32_t h, uint32_t format, bool render_target) {
+    // (Link's Awakening's map, its Shadows setting: FAST Fusion's own 2048x2048 D24S8 matched it too, and its shaders
+    // have none of the tap fixes that go with a rescaled map)
+    extern bool game_is_las(void);
+    if (!game_is_las()) return false;
     return target == 1 && samples <= 1 && w == 2048 && h == 2048 && format == 0x35 && render_target;
 }
 

@@ -526,8 +526,10 @@ void rows_overlay() {
     }
 }
 void row_fullscreen(SDL_Window *win) {
-    if (toggle("Fullscreen", "Fill the whole screen, here and in the game.", &g_settings.fullscreen) && !getenv("LARECOMP_HIDDEN"))
-        SDL_SetWindowFullscreen(win, g_settings.fullscreen);
+    // The game's: this launcher always fills the screen (user 2026-12-10: switching it off here made the launcher a
+    // small fixed window)
+    (void)win;
+    toggle("Fullscreen", "Play the game fullscreen. Off: the game opens in a window of the size below. This launcher always fills the screen.", &g_settings.fullscreen);
 }
 
 // Unlock everything: the game's save is "sSavedata" + a JSON text. Every league and cup gets "unlocked":1 and the
@@ -633,7 +635,6 @@ void reset_page(int page, SDL_Window *win) {
     switch (page) {
     case P_DISPLAY:
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
-        if (!getenv("LARECOMP_HIDDEN")) SDL_SetWindowFullscreen(win, g_settings.fullscreen);
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
     case P_PLAY:
         res_set(0), ups_set(0);
@@ -750,10 +751,8 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         info_row("Your display", g_display.c_str());
         i = 0;
         for (int k = 0; k < 7; k++) if (dims[k][0] == g_settings.game_w && dims[k][1] == g_settings.game_h) i = k;
-        if (g_settings.fullscreen) ImGui::BeginDisabled();
-        if (combo("Game window size", "The size of the game's window once you press PLAY (Fullscreen off). A size larger than your screen is fitted to it. This launcher keeps its own size.", &i, sizes, 7))
+        if (combo("Game window size", "The size of the game's window when Fullscreen is off. A size larger than your screen is fitted to it.", &i, sizes, 7))
             g_settings.game_w = dims[i][0], g_settings.game_h = dims[i][1], g_settings.window_w = dims[i][0], g_settings.window_h = dims[i][1];
-        if (g_settings.fullscreen) ImGui::EndDisabled();
         toggle("Remember window size", "Open the window at the size it had when you last closed it.", &g_settings.remember_window);
         toggle("Pause in background", "The game stops while its window is not in front.", &g_settings.pause_unfocused);
         info_row("Frame rate", "Locked to 60 fps");
@@ -1067,10 +1066,9 @@ extern "C" const char *fast_launcher_run(const char *root) {
         check_game();
         if (g_game_state != G_OK && !saved.empty()) g_root = saved, check_game();
     }
-    // Fullscreen applies to the start screen too: it opens fullscreen and the game carries on in the same window at
-    // PLAY (user 2026-12-08). With it off, the start screen is a 1280 x 720 window; the window sizes on the Display page
-    // are the game's, applied at PLAY.
-    bool want_fs = g_settings.fullscreen && !getenv("LARECOMP_HIDDEN");
+    // The start screen is always fullscreen (user 2026-12-10); the Fullscreen setting and the window sizes on the
+    // Display page are the game's, applied at PLAY (fullscreen: the game carries on in the same window).
+    bool want_fs = !getenv("LARECOMP_HIDDEN") && !getenv("LARECOMP_WINDOW");
     g_window_remember_hold = true;  // (and at its own size from the start: rt_window_size)
     ui_window_init();
     SDL_Window *win = ui_window();
@@ -1407,7 +1405,8 @@ extern "C" const char *fast_launcher_run(const char *root) {
         };
         loading(2);
         if (g_settings.fullscreen && !getenv("LARECOMP_HIDDEN")) SDL_SetWindowFullscreen(win, true);
-        else if (gw != 1280 || gh != 720) {
+        else {
+            if (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) SDL_SetWindowFullscreen(win, false), SDL_SyncWindow(win);
             SDL_SetWindowSize(win, gw, gh);
             SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
         }
