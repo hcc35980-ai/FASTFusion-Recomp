@@ -280,7 +280,11 @@ void shader_first_visit(const char *what, uint64_t a, uint64_t b, uint64_t id) {
 typedef struct { uint64_t hash; uint32_t file, off, size, const_offset, const_size; } IdxEnt;
 static IdxEnt *idx_tab;
 static size_t idx_cap, idx_n;
-typedef struct { char *path; uint8_t *mem; } IdxSrc;  // a game file, or (the main module's read-only data) memory
+typedef struct {  // a game file, or (the main module's read-only data) memory, or a packed part of a game file:
+    char *path;     // lz_size bytes LZ4-packed at lz_start .. + lz_len, unpacked into mem when first read
+    uint8_t *mem;
+    uint32_t lz_start, lz_len, lz_size;
+} IdxSrc;
 static IdxSrc *idx_files;
 static int idx_nfiles;
 
@@ -448,11 +452,50 @@ static void idx_dir(const char *dir, int depth) {
     closedir(dd);
 }
 
+// A game that keeps its shaders in LZ4-packed "SHN!" files (FAST Fusion: .shdr, models, effects) gets where each one
+// is with the runtime (shader_shn.txt, made by tools/shn_index.py from the shaders a run used): only file names,
+// places and hashes, no game code. blob_read unpacks the part from the player's own file and checks the hash.
+static const char shn_list[] =
+#include "shader_shn.inc"
+    ;
+
+static void idx_shn(const char *romfs) {
+    int n = 0, last = -1;
+    char last_path[1100] = "";
+    uint32_t last_start = 0;
+    for (const char *l = shn_list, *next; *l; l = next) {
+        next = strchr(l, '\n');
+        size_t len = next ? (size_t)(next - l) : strlen(l);
+        next = next ? next + 1 : l + len;
+        char line[1300], rel[1024], path[1100];
+        unsigned long long h;
+        unsigned s, e, un, at, size, co, cs;
+        if (len >= sizeof line) continue;
+        memcpy(line, l, len), line[len] = 0;
+        if (sscanf(line, "%llx %1023s %u %u %u %u %u %u %u", &h, rel, &s, &e, &un, &at, &size, &co, &cs) != 9) continue;
+        if (e <= s || un > (64u << 20) || (uint64_t)at + size > un || co + cs != size) continue;
+        snprintf(path, sizeof path, "%s/%s", romfs, rel);
+        if (last < 0 || s != last_start || strcmp(path, last_path)) {
+            struct stat sb;
+            if (stat(path, &sb) != 0 || (uint64_t)sb.st_size < e) { last = -1; continue; }
+            idx_files = realloc(idx_files, sizeof *idx_files * (size_t)(idx_nfiles + 1));
+            idx_files[idx_nfiles] = (IdxSrc){strdup(path), NULL, s, e - s, un};
+            last = idx_nfiles++;
+            snprintf(last_path, sizeof last_path, "%s", path);
+            last_start = s;
+        }
+        idx_add((uint64_t)h, (uint32_t)last, at, size, co, cs);
+        n++;
+    }
+    if (n) LOG("[shader] %d shaders in the packed game files\n", n);
+}
+
 // ------------------------------------------------------------------ the player's own shader code (cache/blobs)
 // A game whose shaders are not in BNSH containers (FAST RMX: its own .shdr / model formats) has nothing for the index
 // above to find. Its shader code is kept on the player's machine the first time the game uses it (cache/blobs/<hash>.bin:
 // a 16-byte header, then the code up to the end of its constants), and the next start's preparation finds it there.
-// Nothing ships: the files are made from the player's own game as it runs.
+// No code ships: the files are made from the player's own game as it runs (and idx_shn above finds FAST Fusion's in
+// its packed files from the first start).
 #define BLOB_DIR "cache/blobs"
 #define BLOB_MAGIC 0x3142534Cu  // "LSB1"
 extern bool game_is_las(void);
@@ -516,8 +559,21 @@ static void idx_blobs(void) {
 // The shader's code (+ its constants), read from the game files; NULL: not there
 static uint8_t *blob_read(const IdxEnt *e, ShaderBlob *b, FILE **files) {
     uint8_t *d = calloc(1, (size_t)e->size + 0x100);  // (zero padding past the constants)
-    if (idx_files[e->file].mem) memcpy(d, idx_files[e->file].mem + e->off, e->size);
-    else {
+    IdxSrc *src = &idx_files[e->file];
+    if (src->lz_len && !src->mem) {  // (a packed part: unpacked once for the run)
+        FILE **f = &files[e->file];
+        uint8_t *raw = malloc(src->lz_len), *un = malloc(src->lz_size);
+        bool ok = raw && un && (*f || (*f = fopen(src->path, "rb"))) && !fseek(*f, (long)src->lz_start, SEEK_SET) &&
+                  fread(raw, 1, src->lz_len, *f) == src->lz_len &&
+                  rt_lz4_decompress(raw, src->lz_len, un, src->lz_size) == src->lz_size;
+        free(raw);
+        if (!ok) { free(un); free(d); return NULL; }
+        src->mem = un;
+    }
+    if (src->mem) {
+        memcpy(d, src->mem + e->off, e->size);
+        if (src->lz_len && shader_code_hash(d, e->size) != e->hash) { free(d); return NULL; }  // (another version)
+    } else {
         FILE **f = &files[e->file];
         if (!*f && !(*f = fopen(idx_files[e->file].path, "rb"))) { free(d); return NULL; }
         if (fseek(*f, (long)e->off, SEEK_SET) || fread(d, 1, e->size, *f) != e->size) { free(d); return NULL; }
@@ -621,6 +677,7 @@ static bool prep_run_locked(const char *romfs, void (*progress)(int done, int to
         snprintf(main_nso, sizeof main_nso, "%s/../exefs/main", romfs);
         idx_nso(main_nso);
         idx_blobs();  // (the player's own: shaders of a game without BNSH containers)
+        idx_shn(romfs);  // (shaders in packed game files, for the ones not kept yet)
     }
     double t_idx = ms_now() - t0;
     if (idx_n) {  // (the player's list of other game files - none yet, or an update: only what this game has)
@@ -693,7 +750,10 @@ static bool prep_run_locked(const char *romfs, void (*progress)(int done, int to
     PREP_REPORT(total);
 #undef PREP_REPORT
     free(work);
-    for (int i = 0; i < idx_nfiles; i++) if (files[i]) fclose(files[i]);
+    for (int i = 0; i < idx_nfiles; i++) {
+        if (files[i]) fclose(files[i]);
+        if (idx_files[i].lz_len) free(idx_files[i].mem), idx_files[i].mem = NULL;  // (unpacked parts: again next run)
+    }
     free(files);
     free(list);
     free(seen);
