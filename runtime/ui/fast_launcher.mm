@@ -524,7 +524,7 @@ static void picture_advice(char *b, size_t n, bool *warn) {
     if (!g_settings.fullscreen && g_settings.game_w > 0) {
         if (g_settings.game_w > g_disp_w || g_settings.game_h > g_disp_h) {
             *warn = true;
-            snprintf(b, n, "Resolution is bigger than your display: pick %d x %d or less", g_disp_w, g_disp_h);
+            snprintf(b, n, "Too big: pick %d x %d or less", g_disp_w, g_disp_h);
             return;
         }
         tw = g_settings.game_w, th = g_settings.game_h;
@@ -535,9 +535,9 @@ static void picture_advice(char *b, size_t n, bool *warn) {
     int bw = g_settings.fusion_mode == 1 ? 1920 : g_settings.fusion_mode == 2 ? 960 : 1120;  // (the mode's own 3D view)
     int rw = (int)(bw * sx * k + 0.5), rh = (int)(bw * 9 / 16 * sy * k + 0.5);
     if (rh >= th - 2)
-        snprintf(b, n, rh > th + 2 ? "Races drawn above %d x %d and scaled down: sharpest, heavier" : "Races drawn at full %d x %d: no upscaling needed", tw, th);
-    else if (ups_get() == 1) *warn = true, snprintf(b, n, "Races drawn at %d x %d, upscaled: AMD FSR is sharper than Bilinear", rw, rh);
-    else snprintf(b, n, "Races drawn at %d x %d, upscaled to %d x %d by FSR", rw, rh, tw, th);
+        snprintf(b, n, rh > th + 2 ? "Above %d x %d: sharpest, heavier" : "Full %d x %d, no upscaling", tw, th);
+    else if (ups_get() == 1) *warn = true, snprintf(b, n, "%d x %d, upscaled: pick AMD FSR", rw, rh);
+    else snprintf(b, n, "%d x %d, FSR up to %d x %d", rw, rh, tw, th);
 }
 void rows_resolution() {
     int i = res_get();
