@@ -54,7 +54,8 @@ SERVICE("hid", hid) {
     case 211:  // virtual player-1 vibration device is mounted, as advertised by HLE
         OUT(uint8_t, 0) = req->data_size >= 4 && rumble_side(IN(uint32_t, 0)) >= 0;
         resp_size(resp, 1); break;
-    case 206: {  // SendVibrationValues: parallel handle/value pointer buffers
+    case 206:    // SendVibrationValues: parallel handle/value pointer buffers
+    case 214: {  // the same as sent by Switch 2 games (FAST Fusion): handles in X 0, the 16-byte values in X 1, count + ARUID inline
         IpcBuf *handles = in_buf(req, 0), *values = in_buf(req, 1);
         if (!handles || !values || handles->size % 4 || values->size % sizeof(RumbleValue) ||
             handles->size / 4 != values->size / sizeof(RumbleValue) ||
@@ -73,7 +74,12 @@ SERVICE("hid", hid) {
     }
     case 203: case 207: case 208: case 209: case 210: break;  // activation HLE'd; GC ERM / permit sessions not implemented
     case 200: memset(resp->data, 0, 0x10); OUT(uint32_t, 0) = 1; resp_size(resp, 0x10); break;
-    default: break;  // Activate*/Set*: accept
+    default: {  // Activate*/Set*: accept (LARECOMP_RUMBLE_TRACE=1: name the first of each)
+        static bool seen[1024];
+        if (getenv("LARECOMP_RUMBLE_TRACE") && req->cmd < 1024 && !seen[req->cmd] && (seen[req->cmd] = true))
+            fprintf(stderr, "[hid] cmd %u (%u bytes) accepted\n", req->cmd, (unsigned)req->data_size);
+        break;
+    }
     }
 }
 
