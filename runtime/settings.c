@@ -49,6 +49,7 @@ Settings g_settings = {
     .aspect = ASPECT_UNLOCKED,
     .dyn_min = 540,
     .fullscreen = true,  // (FAST RMX: the game fills the display by default, user 2026-12-08)
+    .remember_window = true,  // (user 2026-12-10: on, its row under Advanced)
     .face_by_label = true,
     .face_swap_xy = true,
     .volume = 1.0f,
@@ -327,6 +328,7 @@ void settings_load(void) {
         else if (!strcmp(key, "shader_wait")) g_settings.shader_wait = atoi(val) != 0;
         else if (!strcmp(key, "update_check")) g_settings.update_check = atoi(val) != 0;
         else if (!strcmp(key, "motion_blur")) g_settings.motion_blur = atoi(val) != 0;
+        else if (!strcmp(key, "graphics_mode")) g_settings.fusion_mode = !strcmp(val, "pure") ? 1 : !strcmp(val, "performance") ? 2 : 0;
         else if (!strcmp(key, "colour_profile")) g_settings.colour_profile = atoi(val) >= 0 && atoi(val) < 5 ? atoi(val) : 0;
         else if (!strcmp(key, "colour_brightness")) g_settings.colour_brightness = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "colour_gamma")) g_settings.colour_gamma = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
@@ -487,6 +489,7 @@ void settings_save(void) {
     fprintf(f, "pause_unfocused = %d\nremember_window = %d\n", g_settings.pause_unfocused, g_settings.remember_window);
     fprintf(f, "shader_prep = %d\nshader_wait = %d\n", g_settings.shader_prep, g_settings.shader_wait);
     fprintf(f, "update_check = %d\nmotion_blur = %d\ndesktop_shortcut = %d\n", g_settings.update_check, g_settings.motion_blur, g_settings.desktop_shortcut);
+    fprintf(f, "graphics_mode = %s\n", g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : "quality");
     fprintf(f, "colour_profile = %d\ncolour_brightness = %d\ncolour_gamma = %d\ncolour_saturation = %d\n", g_settings.colour_profile,
             g_settings.colour_brightness, g_settings.colour_gamma, g_settings.colour_saturation);
     if (g_settings.game_w > 0 && g_settings.game_h > 0) fprintf(f, "game_window_size = %dx%d\n", g_settings.game_w, g_settings.game_h);

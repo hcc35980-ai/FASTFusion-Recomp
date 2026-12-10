@@ -143,6 +143,7 @@ typedef struct {
     bool shader_wait;
     bool desktop_shortcut;  // FAST RMX: the desktop shortcut was made once (not again after the player deletes it)
     bool motion_blur;   // FAST RMX: the game's motion blur (drawn at half size: softer while moving)
+    int fusion_mode;    // FAST Fusion: the game's own graphics mode, set from the launcher (0 Quality, 1 Pure, 2 Performance)
     // FAST: the picture's colours, applied to the finished game image in the present pass (nvn/screen_filter.h):
     // a profile (COLOUR_PROFILE_*) and the player's own brightness / gamma / saturation on top, in percent
     int colour_profile, colour_brightness, colour_gamma, colour_saturation;

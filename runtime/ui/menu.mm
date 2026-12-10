@@ -1981,7 +1981,7 @@ extern "C" bool game_camera_zone_id(uint32_t *id);
 // Show FPS's counter (user 2026-11-12): the frame rate alone in the advanced overlay's box, its number bright and "fps"
 // dim beside it (it showed Dynamic's resolution under it too: that's the advanced overlay's now)
 static void fps_box(float scale) {
-    const float fk = 1.5f;  // (as the advanced overlay)
+    const float fk = 1.0f;  // (the menus' size: 1.5, as the advanced overlay, was too big - user 2026-12-10)
     scale *= fk;
     ImGui::SetNextWindowBgAlpha(0.62f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * scale);

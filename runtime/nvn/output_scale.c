@@ -1179,6 +1179,8 @@ void output_scale_log(unsigned long long frame, double dw, double dh, const OutS
 }
 
 // The render height for a mode, in units of the Switch's 1080 lines (Match display for Dynamic: its own steps come on top)
+// FAST Fusion's 3D view against its 1920x1080 screen, by its graphics mode (settings.h fusion_mode)
+double output_scale_fusion_mode_k(void) { return g_settings.fusion_mode == 1 ? 1.0 : g_settings.fusion_mode == 2 ? 1920.0 / 960.0 : 1920.0 / 1120.0; }
 static double mode_height(int mode, double dw, double dh, bool reshape, double fit) {
     if (mode >= 1 && mode <= 8) return mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
     double h = reshape ? dh / 1080.0 : fit;  // Match display
@@ -1186,6 +1188,14 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
     // and reflection buffers at 640x360 - smudged); a smaller window shows the 1080p image scaled down
     extern bool game_is_las(void);
     if (!game_is_las() && h < 1.0) h = 1.0;
+    // FAST Fusion on a dedicated GPU: its races draw the 3D view at 1120x630 for a 3x DLSS, so Match display gave a
+    // 1493x840 race on a 1440p screen, stretched to it - soft as 720p, and the shadows' and AO's patterns enlarged with
+    // it (user 2026-12-10). The 3D view at the display's size instead (1920 / 1120 more): 2560x1440 there, 60 fps on an
+    // RX 9070 XT; the menus' 1080p image is supersampled, and textures.c tex_cap holds every target to 3840x2160.
+    // The 3D view's own size by the game's mode (the launcher's Graphics mode, written to the save at PLAY): Quality
+    // 1120x630, Performance 960x540 (both for its DLSS), Pure the whole 1920x1080 (no DLSS: nothing to add).
+    extern bool game_is_fusion(void);
+    if (game_is_fusion() && !g_gpu_integrated) h *= output_scale_fusion_mode_k();
     // (FAST Fusion was held at 2x or more here: its 3D image is a part of its 1920x1080 screen - 960x540 in Performance,
     // up to 1280x720 in Ultra Quality - upscaled by the console's DLSS. With FSR in its place the game's own sizes do:
     // Match display on a 1440p screen draws Performance's 3D image at 1280x720 and FSR takes it to 2560x1440, and a
