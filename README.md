@@ -45,6 +45,9 @@
   same inputs the game made for it: a steady, sharp image without shimmer.
 - **Up to 4K, never above it.** The 3D image follows the resolution you choose. Choose 2x on a 1440p monitor for a
   supersampled 4K image.
+- **Ultrawide screens (21:9, 32:9).** On a screen wider than 16:9 the race fills the whole width with a wider view,
+  and the HUD and menus keep their normal shape in the middle. SETTINGS > DISPLAY > Advanced > **Wide screens**:
+  Fill the screen (default) or 16:9 with bars.
 - **60 fps** in every mode except Ultra Quality, which is the game's own 30 fps mode.
 - **Colour profiles** (Default, Vivid, Racing, Realistic, Cinematic) with brightness, gamma and saturation sliders,
   SMAA anti-aliasing, motion blur on or off, and a performance overlay.
@@ -152,6 +155,7 @@ Every key and button can be changed under SETTINGS > CONTROLS.
 | Saves | Work |
 | AMD FSR 4 / FSR 3.1 | Work (one-click download) |
 | Rumble | Works as ordinary two-motor rumble |
+| Ultrawide (21:9 and wider) | Works: wider view, HUD kept 16:9 (32:9 not tested yet) |
 | Crash effects (fire and smoke) | Work |
 | Super Hero Mode, Jukebox | Not fully tested |
 | Split screen | Not tested yet |

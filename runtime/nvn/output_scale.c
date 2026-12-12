@@ -1181,6 +1181,11 @@ void output_scale_log(unsigned long long frame, double dw, double dh, const OutS
 // The render height for a mode, in units of the Switch's 1080 lines (Match display for Dynamic: its own steps come on top)
 // FAST Fusion's 3D view against its 1920x1080 screen, by its graphics mode (settings.h fusion_mode)
 double output_scale_fusion_mode_k(void) { return g_settings.fusion_mode == 1 ? 1.0 : g_settings.fusion_mode == 2 ? 1920.0 / 960.0 : 1920.0 / 1120.0; }
+// The factor mode_height applied on top of the chosen size (1: none): the frame's scale over it is the chosen size's
+double output_scale_fusion_k(void) {
+    extern bool game_is_fusion(void);
+    return game_is_fusion() && !g_gpu_integrated ? output_scale_fusion_mode_k() : 1.0;
+}
 static double mode_height(int mode, double dw, double dh, bool reshape, double fit) {
     if (mode >= 1 && mode <= 8) return mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
     double h = reshape ? dh / 1080.0 : fit;  // Match display

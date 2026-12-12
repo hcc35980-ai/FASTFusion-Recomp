@@ -43,6 +43,8 @@ typedef struct {
     bool flip_y;            // lower-left window origin
     bool flip_x;            // mirror the image left to right (mirror mode's scene composite). (In the padding
                             // after flip_y: keys without it hash as before - shader caches stay valid.)
+    uint8_t uw_q;           // wide window (FAST Fusion): the clip x squeeze to the target's shape, x 250 (0: none) -
+                            // 16:9 x / window x. (In the padding too.)
     uint32_t vs_out_mask;   // fragment: varyings the vertex shader provides
     uint8_t glsl;           // emit Vulkan GLSL (see the contract above) instead of MSL
 } ShaderKey;

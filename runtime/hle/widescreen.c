@@ -60,7 +60,15 @@ bool widescreen_ui_pane_partial(const float *u, uint64_t size) {
 // Off in rooms that should keep 16:9 framing (interiors, dungeons) -- see widescreen_update.
 static bool g_allowed = true;
 static bool g_indoor;
-bool widescreen_allowed(void) { return g_allowed && g_settings.aspect == ASPECT_UNLOCKED && !ENV("LARECOMP_NO_WIDESCREEN"); }
+// Link's Awakening: its camera's aspect loads are patched to follow the window. FAST Fusion: its camera and layout
+// stay 16:9 - its draws into the wide screen-shaped targets are squeezed back in their vertex shaders instead
+// (ShaderKey.uw_q, textures.c vk_uw_squeeze): the 3D view widens, the HUD and menus keep their shape in the middle
+// (issue #6). Other games (FAST RMX): neither, so a wide window stretched the picture and the present cut its sides
+// off - 16:9 with bars.
+bool widescreen_allowed(void) {
+    extern bool game_is_fusion(void);
+    return g_allowed && (game_is_las() || game_is_fusion()) && g_settings.aspect == ASPECT_UNLOCKED && !ENV("LARECOMP_NO_WIDESCREEN");
+}
 void widescreen_set_allowed(bool on) { g_allowed = on; }
 
 // Interiors and dungeons use cameras that never load the patched overworld aspect (site 0). Count
@@ -308,7 +316,7 @@ void widescreen_present_crop(uint64_t frame, double shape, float crop[4], double
         extern int game_in_play(void);
         if (game_in_play()) room_crop(frame, shape, &a, &b);
     }
-    if (shape == 1.0 || !widescreen_frame_boxed(frame)) return;
+    if (shape == 1.0 || !game_is_las() || !widescreen_frame_boxed(frame)) return;  // (other games: the whole image)
     extern void hud_corners_note_crop(uint64_t frame, float u0, float u1, float v0, float v1);
     extern bool hud_corners_shown_whole(uint64_t frame);
     if (shape < 1.0) {

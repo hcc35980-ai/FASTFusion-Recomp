@@ -823,6 +823,14 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
             row_fullscreen(win);
             toggle("Remember window size", "Open the window at the size it had when you last closed it.", &g_settings.remember_window);
             toggle("Pause in background", "The game stops while its window is not in front.", &g_settings.pause_unfocused);
+            {   // (issue #6: ultrawide)
+                static const char *const k_wide[] = {"Fill the screen", "16:9 with bars"};
+                int i = g_settings.aspect == ASPECT_ORIGINAL ? 1 : 0;
+                if (combo("Wide screens", "On a screen wider than 16:9 (21:9, 32:9): the race fills its whole width, the HUD "
+                          "and menus stay 16:9 in the middle. 16:9 with bars: the game's own picture, black bars at the sides.",
+                          &i, k_wide, 2))
+                    g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
+            }
         }
         break;
     }

@@ -248,9 +248,23 @@ static float tex_cap(const NvnTexture *t, const TexBackend *b) {
     if (off < 0) off = getenv("LARECOMP_NO_SIZE_CAP") != NULL;
     extern bool game_is_fusion(void);
     if (off || b->ao || b->shadow || !game_is_fusion() || !t->width || !t->height) return 1;
-    float cw = fminf(1920.0f * g_al_x, 3840.0f), ch = fminf(1080.0f * g_al_y, 2160.0f);
+    // (the chosen size: the frame's scale without the 3D view's own scale-up, output_scale_fusion_k - with it, the cap
+    // was 3840x2160 on a 2560x1440 display and everything after the DLSS stand-in was drawn at 4K, then shrunk)
+    extern double output_scale_fusion_k(void);
+    float fk = (float)output_scale_fusion_k();
+    float cw = fminf(1920.0f * g_al_x / fk, 3840.0f), ch = fminf(1080.0f * g_al_y / fk, 2160.0f);
     float k = fminf(cw / ((float)t->width * g_al_x), ch / ((float)t->height * g_al_y));
     return k < 1 ? k : 1;
+}
+// Wide window (FAST Fusion): a draw into a screen-shaped target that is wider than 16:9 gets its clip x squeezed
+// (ShaderKey.uw_q): 250 x (16:9 / the target's shape); 0: none (another game, 16:9, a shadow map, not scalable).
+uint8_t vk_uw_squeeze(const NvnTexture *rt) {
+    extern bool game_is_fusion(void);
+    extern bool widescreen_allowed(void);
+    if (!rt || !game_is_fusion() || !widescreen_allowed() || g_al_x <= g_al_y * 1.005f) return 0;
+    if (tex_shadow(rt) || !tex_scalable(rt)) return 0;
+    int q = (int)lroundf(250.0f * g_al_y / g_al_x);
+    return (uint8_t)(q < 1 ? 1 : q > 249 ? 249 : q);
 }
 // The scale a scalable texture is allocated and drawn at: the ambient occlusion's own, else the frame's
 // (the AO: uniform, by the height's)

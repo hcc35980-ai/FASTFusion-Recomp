@@ -2443,6 +2443,13 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         if (key && key->flip_y) sp(&s, "  gl_Position.y = -gl_Position.y;\n");
         if (key && key->flip_x) sp(&s, "  gl_Position.x = -gl_Position.x;\n");
         if (key && key->depth_minus_one) sp(&s, "  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5f;\n");
+        // Wide window (FAST Fusion): the target is wider than 16:9 but the game's camera and layout are 16:9. A
+        // perspective vertex (w not 1) is squeezed back to its shape - the 3D view widens to the window; a flat one
+        // (w 1: HUD, menus) inside the screen is squeezed too - the layout stays 16:9 in the middle, its shape kept;
+        // the screen's edges (full-screen passes, backgrounds) stay where they are.
+        if (key && key->uw_q)
+            sp(&s, "  if (abs(gl_Position.w - 1.0) > 0.001 || abs(gl_Position.x) < 0.999) gl_Position.x *= %.6f;\n",
+               key->uw_q / 250.0);
     } else if (stage == STAGE_FRAGMENT) {
         int r = 0;
         for (int rt = 0; rt < 8; rt++) {

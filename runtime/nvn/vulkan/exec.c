@@ -6698,7 +6698,27 @@ static void prep_pipeline(void *arg) {
     free(a);
 }
 
+static bool renderer_prepare_(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlob *fsb, uint8_t uw_q);
+// Wide window (FAST Fusion): the squeeze the window's shape gives (textures.c vk_uw_squeeze; 0: none) - a record
+// doesn't say whether its target is screen-shaped, so a graphics record is prepared both ways.
+static uint8_t uw_prep_q(void) {
+    extern bool game_is_fusion(void);
+    extern bool widescreen_allowed(void);
+    extern SDL_Window *ui_window(void);
+    int w = 0, h = 0;
+    if (!game_is_fusion() || !widescreen_allowed() || !ui_window()) return 0;
+    SDL_GetWindowSizeInPixels(ui_window(), &w, &h);
+    if (w <= 0 || h <= 0 || w * 9 <= h * 16 * 1.005) return 0;
+    int q = (int)lround(250.0 * (16.0 / 9.0) / ((double)w / h));
+    return (uint8_t)(q < 1 ? 1 : q > 249 ? 249 : q);
+}
 bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlob *fsb) {
+    bool ok = renderer_prepare_(r, vsb, fsb, 0);
+    uint8_t q = r->kind == 'C' ? 0 : uw_prep_q();
+    if (ok && q) renderer_prepare_(r, vsb, fsb, q);
+    return ok;
+}
+static bool renderer_prepare_(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlob *fsb, uint8_t uw_q) {
     if (r->kind == 'C') {
         uint64_t ck = cs_content_key(r->vs, r->local);
         if (PREP_GET(prep_cs, ck)) return true;
@@ -6720,6 +6740,7 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
     vkey.flip_y = fkey.flip_y = (r->flags & SR_FLIP_Y) != 0;
     vkey.depth_minus_one = (r->flags & SR_DEPTH_MINUS_ONE) != 0;
     vkey.flip_x = fkey.flip_x = (r->flags & SR_FLIP_X) != 0;
+    vkey.uw_q = uw_q;
     for (int i = 0; i < r->nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(r->attrib[i] & 0xFF);
     for (int i = 0; i < r->ncolor && i < 8; i++) if (r->color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(r->color[i]);
     uint64_t ck = prog_content_key(r->vs, r->fs, &vkey, &fkey);
@@ -7414,6 +7435,10 @@ static void draw_(CmdRec *r, bool indexed) {
     vkey.glsl = fkey.glsl = 1;
     vkey.flip_y = fkey.flip_y = nvn_window_origin() == 0;
     vkey.depth_minus_one = nvn_depth_mode() == 0;
+    {   // wide window: the draw's clip x squeeze, by its target (textures.c vk_uw_squeeze)
+        extern uint8_t vk_uw_squeeze(const NvnTexture *rt);
+        vkey.uw_q = vk_uw_squeeze(st.rt.ncolor && st.rt.color[0] ? st.rt.color[0] : st.rt.depth);
+    }
     for (int i = 0; i < st.nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(st.attrib[i] & 0xFF);
     for (int i = 0; i < st.rt.ncolor; i++) if (st.rt.color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(st.rt.color[i]->format);
     Prog *pr = get_program(st.program, &vkey, &fkey);
