@@ -273,18 +273,24 @@ bool nsp_unpack(const std::string &nsp, const std::string &dir, std::vector<std:
 }
 
 // A Switch 2 package (.nup, already decrypted: every file one zstd frame, no keys). Layout (recomp notes): header
-// "NUP\1" with the table's offset and size; table "TOC\1": folders (0x18 each, depth first), then files (0x50 each:
-// name, size, offset, packed size, SHA-256, flags 1 = zstd), then the names. Each folder owns a run of slots, its
-// sub-folders first; the table does not say how many of them are folders, so k_nup_sub names the folders of FAST
-// Fusion that hold folders. false: not such a file, or it does not unpack (why says it).
-static const struct { const char *name; uint32_t n; } k_nup_sub[] = {{"", 2}, {"romfs", 20}, {"fonts", 1}, {"shaders", 1}, {"terrain", 3}};
-struct NupDir { std::string name, path; uint32_t slots, sub; };
+// "NUP\1" with the table's offset and size; table "TOC\1": the number of contents (u32 at 4), then 0x30 bytes of header
+// and one 0x40-byte record per content (title ID; its root, exefs and romfs folders; its version: 0 the base game, a
+// patch higher), then folders (0x18 each, depth first, one tree per content), then files (0x50 each: name, size,
+// offset, packed size, SHA-256, flags 1 = zstd), then the names. Each folder owns a run of slots, its sub-folders
+// first; the table does not say how many of them are folders, so k_nup_sub names the folders of FAST Fusion that hold
+// folders (romfs holds only folders). A package with the game and its update (two contents: the base game, and the
+// update as a whole game of its own) unpacks the content with the highest version: the update's main program is the
+// one this program is built for (main build ID E76E60EF..., romfs 3355 files), the base game's is not.
+// false: not such a file, or it does not unpack (why says it).
+static const struct { const char *name; uint32_t n; } k_nup_sub[] = {{"", 2}, {"fonts", 1}, {"shaders", 1}, {"terrain", 3}};
+struct NupDir { std::string name, path; uint32_t slots, sub, tree; };
 struct NupFile { std::string name; uint64_t size, off, csize, flags; };
 static bool nup_walk(std::vector<NupDir> &d, size_t at, size_t *next) {
     for (uint32_t i = 0; i < d[at].sub; i++) {
         size_t j = (*next)++;
         if (j >= d.size()) return false;
         d[j].path = d[at].path + d[j].name + "/";
+        d[j].tree = d[at].tree;
         if (!nup_walk(d, j, next)) return false;
     }
     return true;
@@ -300,12 +306,20 @@ bool import_nup(const std::string &nup, const std::string &out, std::string *why
     std::vector<unsigned char> toc(ok ? toc_size : 0);
     ok = ok && !_fseeki64(f, (long long)toc_off, SEEK_SET) && fread(toc.data(), 1, toc.size(), f) == toc.size() && !memcmp(toc.data(), "TOC\1", 4);
     if (!ok) { fclose(f); *why = "That file is not a readable .nup"; return false; }
-    uint32_t ndirs;
+    uint32_t ncont, ndirs;
     uint64_t nfiles, str_rel, str_size;
-    memcpy(&ndirs, &toc[8], 4), memcpy(&nfiles, &toc[0x10], 8), memcpy(&str_rel, &toc[0x18], 8), memcpy(&str_size, &toc[0x20], 8);
-    uint64_t fbase = 0x70 + (uint64_t)ndirs * 0x18;
-    if (ndirs == 0 || ndirs > 65536 || nfiles > (1u << 20) || fbase + nfiles * 0x50 > toc.size() || str_rel > toc.size() || str_size > toc.size() - str_rel) {
+    memcpy(&ncont, &toc[4], 4), memcpy(&ndirs, &toc[8], 4), memcpy(&nfiles, &toc[0x10], 8), memcpy(&str_rel, &toc[0x18], 8), memcpy(&str_size, &toc[0x20], 8);
+    uint64_t dbase = 0x30 + (uint64_t)ncont * 0x40, fbase = dbase + (uint64_t)ndirs * 0x18;
+    if (ncont == 0 || ncont > 16 || ndirs == 0 || ndirs > 65536 || nfiles > (1u << 20) || fbase + nfiles * 0x50 > toc.size() || str_rel > toc.size() || str_size > toc.size() - str_rel) {
         fclose(f); *why = "That .nup has a table this version cannot read"; return false;
+    }
+    // the contents: their root folders, in order, and the one to unpack (the highest version)
+    std::vector<uint32_t> roots(ncont);
+    uint32_t keep = 0, keep_ver = 0;
+    for (uint32_t c = 0; c < ncont; c++) {
+        uint32_t ver;
+        memcpy(&roots[c], &toc[0x30 + (size_t)c * 0x40 + 8], 4), memcpy(&ver, &toc[0x30 + (size_t)c * 0x40 + 0x14], 4);
+        if (c == 0 || ver > keep_ver) keep = c, keep_ver = ver;
     }
     auto name = [&](const unsigned char *e) {
         uint32_t o, l;
@@ -314,14 +328,21 @@ bool import_nup(const std::string &nup, const std::string &out, std::string *why
     };
     std::vector<NupDir> dirs(ndirs);
     for (uint32_t i = 0; i < ndirs; i++) {
-        const unsigned char *e = &toc[0x70 + (size_t)i * 0x18];
+        const unsigned char *e = &toc[dbase + (size_t)i * 0x18];
         dirs[i].name = name(e);
         memcpy(&dirs[i].slots, e + 12, 4);
-        dirs[i].sub = 0;
+        dirs[i].sub = dirs[i].name == "romfs" ? dirs[i].slots : 0;
+        dirs[i].tree = 0;
         for (const auto &s : k_nup_sub) if (dirs[i].name == s.name) dirs[i].sub = s.n;
     }
-    size_t next = 1;
-    ok = nup_walk(dirs, 0, &next) && next == ndirs;
+    size_t next = 0;
+    for (uint32_t c = 0; ok && c < ncont; c++) {  // (each content's tree follows the one before)
+        if (roots[c] != next || next >= ndirs) { ok = false; break; }
+        dirs[next].tree = c, dirs[next].path = "";
+        size_t at = next++;
+        ok = nup_walk(dirs, at, &next);
+    }
+    ok = ok && next == ndirs;
     std::vector<std::pair<std::string, NupFile>> files;
     uint64_t fi = 0, total = 0;
     for (uint32_t d = 0; ok && d < ndirs; d++) {
@@ -333,12 +354,13 @@ bool import_nup(const std::string &nup, const std::string &out, std::string *why
             nf.name = name(e);
             memcpy(&nf.size, e + 8, 8), memcpy(&nf.off, e + 16, 8), memcpy(&nf.csize, e + 24, 8), memcpy(&nf.flags, e + 0x40, 8);
             if (nf.name.empty() || nf.name.find_first_of("/\\:") != std::string::npos || nf.name == ".." || nf.size > (4ull << 30) || nf.csize > (4ull << 30)) { ok = false; break; }
+            if (dirs[d].tree != keep) continue;
             total += nf.size;
             files.push_back({dirs[d].path + nf.name, nf});
         }
     }
     for (const NupDir &d : dirs) if (d.path.find("..") != std::string::npos || d.path.find_first_of("\\:") != std::string::npos) ok = false;
-    if (!ok || fi != nfiles) { fclose(f); *why = "That .nup is not FAST Fusion 1.0.0 (its folders do not match)"; return false; }
+    if (!ok || fi != nfiles) { fclose(f); *why = "That .nup is not FAST Fusion (its folders do not match)"; return false; }
     std::error_code ec;
     std::vector<char> in, data;
     uint64_t done = 0;
