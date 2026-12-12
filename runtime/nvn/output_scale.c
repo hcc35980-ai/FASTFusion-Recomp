@@ -1193,7 +1193,14 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
         // FAST Fusion: the same factor for its race view as Match display below, so 2x is twice the 100% picture and not
         // less than it (Quality's 1120x630 race at 2x was 2240x1260, under a 1440p screen's 2560x1440 at 100%); the
         // menus' 1080p and anything over 3840x2160 stay held to 4K by textures.c tex_cap
-        return game_is_fusion() && !g_gpu_integrated ? mode * output_scale_fusion_mode_k() : mode;
+        if (!game_is_fusion() || g_gpu_integrated) return mode;
+        // ...but no further than the race view reaching 3840x2160 itself: past that tex_cap shrank its full-size targets
+        // and left the half-size ones, out of step (straight-edged dark streaks over the track at 2x on a 3440x1440
+        // screen: user 2026-12-12). The view's own width by the mode, on the window's shape when the picture is reshaped
+        double base = g_settings.fusion_mode == 1 ? 1920.0 : g_settings.fusion_mode == 2 ? 960.0 : 1120.0;
+        double shape = reshape && dh > 0 ? (dw / dh) / (16.0 / 9.0) : 1.0;
+        double hmax = fmin(3840.0 / (base * fmax(shape, 1.0)), 2160.0 / (base * 9.0 / 16.0));
+        return fmin(mode * output_scale_fusion_mode_k(), fmax(hmax, 1.0));
     }
     double h = reshape ? dh / 1080.0 : fit;  // Match display
     // FAST RMX: never under the game's own 1080 lines (a 720p window rendered 1280x720, with its half-size motion blur
