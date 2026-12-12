@@ -1187,7 +1187,14 @@ double output_scale_fusion_k(void) {
     return game_is_fusion() && !g_gpu_integrated ? output_scale_fusion_mode_k() : 1.0;
 }
 static double mode_height(int mode, double dw, double dh, bool reshape, double fit) {
-    if (mode >= 1 && mode <= 8) return mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
+    extern bool game_is_fusion(void);
+    if (mode >= 1 && mode <= 8) {
+        if (mode == 1 && g_gpu_integrated) return 720 / 1080.0;
+        // FAST Fusion: the same factor for its race view as Match display below, so 2x is twice the 100% picture and not
+        // less than it (Quality's 1120x630 race at 2x was 2240x1260, under a 1440p screen's 2560x1440 at 100%); the
+        // menus' 1080p and anything over 3840x2160 stay held to 4K by textures.c tex_cap
+        return game_is_fusion() && !g_gpu_integrated ? mode * output_scale_fusion_mode_k() : mode;
+    }
     double h = reshape ? dh / 1080.0 : fit;  // Match display
     // FAST RMX: never under the game's own 1080 lines (a 720p window rendered 1280x720, with its half-size motion blur
     // and reflection buffers at 640x360 - smudged); a smaller window shows the 1080p image scaled down
@@ -1199,7 +1206,6 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
     // RX 9070 XT; the menus' 1080p image is supersampled, and textures.c tex_cap holds every target to 3840x2160.
     // The 3D view's own size by the game's mode (the launcher's Graphics mode, written to the save at PLAY): Quality
     // 1120x630, Performance 960x540 (both for its DLSS), Pure the whole 1920x1080 (no DLSS: nothing to add).
-    extern bool game_is_fusion(void);
     if (game_is_fusion() && !g_gpu_integrated) h *= output_scale_fusion_mode_k();
     // (FAST Fusion was held at 2x or more here: its 3D image is a part of its 1920x1080 screen - 960x540 in Performance,
     // up to 1280x720 in Ultra Quality - upscaled by the console's DLSS. With FSR in its place the game's own sizes do:
