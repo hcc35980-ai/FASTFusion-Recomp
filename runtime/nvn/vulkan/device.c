@@ -1848,6 +1848,7 @@ static void debug_frame_update(uint64_t next) {
     g_debug_frame = debug_at && next >= (uint64_t)debug_at && next < (uint64_t)debug_at + (uint64_t)debug_n;
 }
 
+static double g_slow_game_ms = -1;  // (the game's GPU time of the last frame, ms; -1 not known: the slow-frame report)
 void backend_present_now(NvnTexture *t, uint64_t frame) {
     if (pp_on < 0) pp_on = getenv("LARECOMP_VK_PROF") != NULL;
     if (pp_on) pp_t = SDL_GetTicksNS();
@@ -1910,6 +1911,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             if (sp_have) {
                 double game = (sp[0] - sp_prev[0]) / 1e6, win = (sp[1] - sp_prev[1]) / 1e6;
                 game_ms = game, win_ms = count_present ? win : -1;
+                g_slow_game_ms = game;
                 double slotw = (wt[0] - wt_prev[0]) / 1e6;
                 DynSplit ds = {game, win, (sp[2] - sp_prev[2]) / 1e6, (double)(sp[3] - sp_prev[3]), slotw,
                                (wt[1] - wt_prev[1]) / 1e6, (wt[2] - wt_prev[2]) / 1e6,
@@ -1993,6 +1995,28 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
             LOG("[gpuprof] on demand: 10 frames from %llu\n", (unsigned long long)pf_next);
         }
         if (pf_left && frame == pf_next) { g_gpuprof_frame = true; pf_left--; pf_next = frame + 30; }
+        // Slow-frame report (players' logs, issue #2: NVIDIA cards far slower than their speed predicts): when the
+        // game's GPU time stays over 20 ms (under 50 fps) for 3 s, 3 frames 1 s apart are profiled per pass, so a log
+        // shows which pass is slow on that card. Twice a session at most, the second 5 minutes on.
+        // LARECOMP_SLOW_REPORT=0: off; =<ms>: the threshold.
+        {
+            static double thr = -2;
+            static int streak, done, left;
+            static uint64_t next, after;
+            if (thr == -2) { const char *e = getenv("LARECOMP_SLOW_REPORT"); thr = e ? atof(e) : 20.0; }
+            if (thr > 0 && done < 2 && !left && !pf_left && frame >= after) {
+                streak = g_slow_game_ms > thr ? streak + 1 : 0;
+                if (streak >= 180) {
+                    extern void output_scale_render_size(int *w, int *h);
+                    int rw = 0, rh = 0;
+                    output_scale_render_size(&rw, &rh);
+                    LOG("[gpuprof] slow frames: GPU %.1f ms a frame for 3 s (render %dx%d): 3 frames profiled, 1 s apart\n",
+                        g_slow_game_ms, rw, rh);
+                    left = 3, next = frame + 1, streak = 0, done++, after = frame + 5 * 60 * 60;
+                }
+            }
+            if (left && frame == next) { g_gpuprof_frame = true; left--; next = frame + 60; }
+        }
         const char *e = getenv("LARECOMP_GPUPROF_AT");
         for (const char *p = e; p && *p;) {
             long at = strtol(p, (char **)&p, 10);
