@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your FAST Fusion 1.0.0 game file (a decrypted .nup, or the extracted folder)",
-      "help": "The base game, version 1.0.0 (title ID 040041E0212AE000). An extracted folder holds exefs and romfs.",
+      "label": "Your FAST Fusion game file with its 1.4 update (a decrypted .nup, or the extracted folder)",
+      "help": "The game with its 1.4 update (title ID 040041E0212AE000). A .nup that holds the base game and the update works. An extracted folder holds exefs and romfs.",
       "formats": [
         {
           "type": "file",

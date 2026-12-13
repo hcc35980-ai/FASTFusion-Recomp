@@ -89,6 +89,123 @@ static int amp_tex_type(int dim) {
     }
 }
 
+// ---- separate textures and samplers in the graphics stages (FAST Fusion's terrain: track Tempesta)
+// A graphics stage's driver constants (c[2]) hold the separate textures' handles from 0x168 (128 of them, 8 bytes
+// each) and the separate samplers' from 0x568 (found from what the game binds: its vertex stage binds textures
+// 16..18 and reads 0x1e8..0x1f8, samplers 0..2 and reads 0x568..0x578). A shader ORs one of each into a handle: in
+// a uniform register (ULDC, ULDC, uniform LOP3; the 0xf6x texture ops name that register), or in a register, the
+// texture picked from an array by an index (LDC c[2][0x170 + r], LOP3 with c[2][0x568]; the 0x361 texture op).
+// Nothing fills c[2] here, so what a register holds is followed through those instructions instead: which texture
+// offset, which sampler offset, and for the array the index (kept in a spare register when it is loaded).
+#define AMP_SEPTEX 0x168
+#define AMP_SEPSMP 0x568
+#define AMP_SEPEND 0x668
+#define AMP_TREG 248      // r248..r253: the indices of array loads
+#define AMP_BL_MAX 8      // textures of an array a 0x361 can pick from (the game binds 2 real ones and a filler)
+static struct { uint16_t tex, smp; int16_t idx; } amp_prov[256];  // (smp 1 with tex: not a handle yet, the address of one in c[2])
+static int amp_treg_n;
+static void amp_prov_reset(void) { memset(amp_prov, 0, sizeof amp_prov); for (int r = 0; r < 256; r++) amp_prov[r].idx = -1; amp_treg_n = 0; }
+static void amp_prov_off(int r, int64_t off) {
+    amp_prov[r].tex = amp_prov[r].smp = 0, amp_prov[r].idx = -1;
+    if (off >= AMP_SEPTEX && off < AMP_SEPSMP) amp_prov[r].tex = (uint16_t)off;
+    else if (off >= AMP_SEPSMP && off < AMP_SEPEND) amp_prov[r].smp = (uint16_t)off;
+}
+// Before an instruction is translated: what its destination will hold (amp_prov_apply sets it afterwards, so the
+// instruction itself still sees what its sources held)
+static typeof(amp_prov[0]) amp_prov_nv;
+static int amp_prov_dst;
+static void amp_prov_step(Ctx *c, const AW *w) {
+    amp_prov_dst = -1;
+    if (c->stage == STAGE_COMPUTE) return;
+    int op = AF(0, 12), d = AF(16, 24), a = AF(24, 32), ud = AF(16, 22);
+    typeof(amp_prov[0]) nv = {0, 0, -1};
+    int dst = -1;
+    if (op == 0xab9 && AF(54, 59) == 2 && AF(73, 76) == 4 && ud != 63) {  // ULDC c[2][off]
+        dst = AMP_UREG + ud;
+        amp_prov_off(RZ, AF(38, 54));
+        nv = amp_prov[RZ];
+    } else if (op == 0x624 && a == RZ && AF(54, 59) == 2 && !AF(91, 92) && d != RZ) {  // IMAD 0 * x + c[2][off]: a move
+        dst = d;
+        amp_prov_off(RZ, AF(38, 54));
+        nv = amp_prov[RZ];
+    } else if (op == 0x811 && !AF(80, 81) && !AF(74, 75) && !AF(72, 73) && d != RZ && a != RZ &&
+               (int64_t)af(w, 32, 64) >= AMP_SEPTEX && (int64_t)af(w, 32, 64) < AMP_SEPSMP && amp_treg_n < 6) {
+        // LEA: (index << shift) + the array's offset - the address the next LDC c[2][0 + r] reads
+        dst = d;
+        nv.tex = (uint16_t)af(w, 32, 64), nv.smp = 1;
+        nv.idx = (int16_t)(AMP_TREG + amp_treg_n++);
+        c->reg_used[nv.idx] = 1; c->reg_used[a] = 1;
+        sp(&c->body, "    r%d = r%d << %du;\n", nv.idx, a, AF(75, 80));
+    } else if (op == 0xb82 && AF(54, 59) == 2 && AF(73, 76) == 4 && d != RZ && a != RZ && AF(38, 54) == 0 &&
+               amp_prov[a].tex && amp_prov[a].smp == 1) {  // LDC c[2][that address]
+        dst = d;
+        nv = amp_prov[a];
+        nv.smp = 0;
+    } else if (op == 0xb82 && AF(54, 59) == 2 && AF(73, 76) == 4 && d != RZ) {  // LDC c[2][off (+ r)]
+        dst = d;
+        amp_prov_off(RZ, AF(38, 54));
+        nv = amp_prov[RZ];
+        if (a != RZ && nv.tex && amp_treg_n < 6) {
+            nv.idx = (int16_t)(AMP_TREG + amp_treg_n++);
+            c->reg_used[nv.idx] = 1; c->reg_used[a] = 1;
+            sp(&c->body, "    r%d = r%d;\n", nv.idx, a);
+        } else if (a != RZ) nv.tex = nv.smp = 0;
+    } else if ((op == 0x292 || op == 0xa12 || op == 0x212) && AF(72, 80) == 0xfc) {  // LOP3, a | b: uniform, with c[2], registers
+        typeof(amp_prov[0]) x, y = {0, 0, -1};
+        if (op == 0x292) {
+            int ua = AF(24, 30), ub = AF(32, 38);
+            dst = ud == 63 ? -1 : AMP_UREG + ud;
+            x = amp_prov[ua == 63 ? RZ : AMP_UREG + ua];
+            y = amp_prov[ub == 63 ? RZ : AMP_UREG + ub];
+        } else {
+            dst = d == RZ ? -1 : d;
+            x = amp_prov[a];
+            if (op == 0x212) y = amp_prov[AF(32, 40)];
+            else if (AF(54, 59) == 2 && !AF(91, 92)) { amp_prov_off(RZ, AF(38, 54)); y = amp_prov[RZ]; }
+        }
+        memset(&amp_prov[RZ], 0, sizeof amp_prov[RZ]);
+        if (x.smp == 1 || y.smp == 1) x.tex = y.tex = 0;  // (an address is no handle)
+        if ((x.tex != 0) != (y.tex != 0) && (x.smp != 0) != (y.smp != 0)) {
+            nv.tex = x.tex | y.tex, nv.smp = x.smp | y.smp;
+            nv.idx = x.tex ? x.idx : y.idx;
+        }
+    }
+    memset(&amp_prov[RZ], 0, sizeof amp_prov[RZ]);
+    amp_prov_nv = nv, amp_prov_dst = dst;
+}
+static void amp_prov_apply(Ctx *c, const AW *w) {
+    if (c->stage == STAGE_COMPUTE) return;
+    int op = AF(0, 12), d = AF(16, 24), ud = AF(16, 22), dst = amp_prov_dst;
+    typeof(amp_prov[0]) nv = amp_prov_nv;
+    // every register an instruction may write loses what it held (too many is safe: the texture op then fails)
+    int d1 = AF(64, 72);
+    // writes a uniform register: surely (uonly: no other register then), or maybe (bit 91 means something else in
+    // the texture ops; anything else with it loses both, the safe side)
+    bool uonly = op == 0xab9 || op == 0x882 || op == 0xc82 || op == 0x3c2 || op == 0x886 || op == 0x292;
+    bool texop = op == 0xb60 || op == 0xb66 || op == 0xb63 || op == 0xb6c || op == 0xb6f || op == 0xb69 || op == 0x361 || (op & 0xff0) == 0xf60;
+    // (the instructions that write more than one register: texture results, attribute loads, two-word loads)
+    int wide = texop ? 2 : op == 0x321 ? 4 : op == 0xb82 && AF(73, 76) == 5 ? 2 : 1;
+    bool udst = uonly || (AF(91, 92) && !texop);
+    if (!uonly) for (int k = 0; k < wide && d + k < RZ; k++) amp_prov[d + k] = (typeof(amp_prov[0])){0, 0, -1};
+    if (texop) amp_prov[d1] = amp_prov[d1 == RZ ? RZ : d1 + 1] = (typeof(amp_prov[0])){0, 0, -1};
+    if (udst && ud != 63) {
+        amp_prov[AMP_UREG + ud] = (typeof(amp_prov[0])){0, 0, -1};
+        if (op == 0xab9 && AF(73, 76) == 5) amp_prov[AMP_UREG + ud + 1] = (typeof(amp_prov[0])){0, 0, -1};  // (two words)
+    }
+    if (dst >= 0) amp_prov[dst] = nv;
+    memset(&amp_prov[RZ], 0, sizeof amp_prov[RZ]);
+}
+// The slot of a separate texture joined with a separate sampler (one slot a pair)
+static int amp_sep_slot(Ctx *c, int tex, int smp, int type, bool dc, bool array) {
+    uint32_t key = 4096u + (uint32_t)((tex - AMP_SEPTEX) / 8) * 32u + (uint32_t)(smp ? (smp - AMP_SEPSMP) / 8 : 0);
+    int slot = tex_slot(c, key, type, dc, array);
+    ShaderTexture *t = &c->info->tex[slot];
+    t->handle_offset = (uint32_t)tex;
+    t->bindless = true;
+    t->bindless_offset = (uint32_t)(smp ? smp : AMP_SEPSMP);
+    return slot;
+}
+
 // TEX / TLD / TLD4 / TXD / TXQ with the handle in a constant buffer word (0xb6x). Arguments, in order: [array layer],
 // the coordinates, [lod or bias], [texel offset], [depth reference]. With bit 60 they come as two register pairs
 // (slot A's register and the next, then slot B's and the next); without it as two runs (layer + coordinates from slot
@@ -103,6 +220,18 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
     uint32_t index = (uint32_t)AF(40, 54), mask = (uint32_t)AF(72, 76);
     bool pairs = AF(60, 61), bl = op == 0x361;
     int bl_n = 0, bl_slot[8], bl_off[8], bl_smp = 0;
+    // the graphics stages' separate textures (amp_prov): sep_tex is the texture's offset, sep_idx the register with
+    // the array index (-1: that texture itself)
+    int sep_tex = 0, sep_smp = 0, sep_idx = -1;
+    if ((op & 0xff0) == 0xf60) {  // 0xf6x: 0xb6x with the handle in a uniform register (40..45)
+        int ur = AF(40, 46);
+        typeof(amp_prov[0]) pv = amp_prov[ur == 63 ? RZ : AMP_UREG + ur];
+        if (c->stage == STAGE_COMPUTE || !pv.tex || pv.idx >= 0) { fail(c, "ampere: texture handle in a uniform register (not a known separate texture)"); return; }
+        sep_tex = pv.tex, sep_smp = pv.smp;
+        op = 0xb60 | (op & 0xf);
+    } else if (bl && c->stage != STAGE_COMPUTE) {
+        op = 0xb60;
+    } else
     if (bl) {
         const uint8_t *lay = maxwell_cs_layout;
         op = 0xb60;
@@ -111,7 +240,7 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         bl_n = lay[4] > 8 ? 8 : lay[4];
         bl_smp = sb + 8 * lay[4];
         for (int k = 0; k < bl_n; k++) bl_off[k] = sb + 8 * k;
-    } else if (AF(54, 59) != (c->stage == STAGE_COMPUTE ? 0 : 2)) { fail(c, "ampere: texture handle in c[%d]", AF(54, 59)); return; }
+    } else if (!sep_tex && !(bl && c->stage != STAGE_COMPUTE) && AF(54, 59) != (c->stage == STAGE_COMPUTE ? 0 : 2)) { fail(c, "ampere: texture handle in c[%d]", AF(54, 59)); return; }
     if (op == 0xb6f) {  // TXQ: slot A's register is the level
         int q = AF(62, 64);
         int slot = tex_slot(c, index, -1, false, false);
@@ -164,7 +293,10 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
     int ncoord = type == TEXTYPE_1D || type == TEXTYPE_1D_ARRAY ? 1 : type == TEXTYPE_2D || type == TEXTYPE_2D_ARRAY ? 2 : 3;
     bool dc = (op == 0xb60 || op == 0xb63) && AF(78, 79);
     int slot;
-    if (bl) {
+    bool bl_gfx = bl && c->stage != STAGE_COMPUTE;
+    if (sep_tex) slot = amp_sep_slot(c, sep_tex, sep_smp, type, dc, array);
+    else if (bl_gfx) slot = 0;  // (below, once the handle's register is known)
+    else if (bl) {
         for (int k = 0; k < bl_n; k++) {
             bl_slot[k] = tex_slot(c, (uint32_t)bl_off[k] / 4, type, dc, array);
             c->info->tex[bl_slot[k]].bindless = true;
@@ -187,6 +319,17 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         ni++;
         if (hreg < 0) { fail(c, "ampere: bindless texture takes more than four arguments"); return; }
         c->reg_used[hreg] = 1;
+        if (bl_gfx) {
+            typeof(amp_prov[0]) pv = amp_prov[hreg];
+            if (!pv.tex || pv.smp == 1) { fail(c, "ampere: bindless texture (no separate textures known)"); return; }
+            sep_idx = pv.idx;
+            bl_n = sep_idx < 0 ? 1 : AMP_BL_MAX;
+            for (int k = 0; k < bl_n; k++) {
+                if (pv.tex + 8 * k >= AMP_SEPSMP) { bl_n = k; break; }
+                bl_slot[k] = amp_sep_slot(c, pv.tex + 8 * k, pv.smp, type, dc, array);
+            }
+            slot = bl_slot[0];
+        }
     }
     for (int i = 0; i < 4; i++) rest[i] = pairs ? (ni + i < 4 ? flat[ni + i] : -1) : a1 + (bl ? 1 : 0) + i;
     int nrest = 0;
@@ -214,6 +357,17 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         if (AF(76, 77)) { int r = AMP_NEXT(); c->reg_used[r] = 1; sprintf(offv, "int2(int(r%d << 28) >> 28, int(r%d << 24) >> 28)", r, r); offp = offv; }
         if (dc) { int r = AMP_NEXT(); c->reg_used[r] = 1; sprintf(drv, "as_type<float>(r%d)", r); drp = drv; }
         if (c->fail) return;
+        if (bl_gfx) {  // (the array's index picks the texture; outside the ones kept here: nothing)
+            if (sep_idx >= 0) sp(&c->body, "    { uint bh = r%d >> 3; float4 bt = float4(0.0f);\n", sep_idx);
+            else sp(&c->body, "    { uint bh = 0u; float4 bt = float4(0.0f);\n");
+            for (int k = 0; k < bl_n; k++) {
+                glsl_sample(c, call, bl_slot[k], co, layp, drp, lk, lodp, offp);
+                sp(&c->body, "      %sif (bh == %du) bt = %s;\n", k ? "else " : "", k, call);
+            }
+            write_tex_result(c, slot, "bt", mask, d0, d1, true, false);
+            sp(&c->body, "    }\n");
+            return;
+        }
         if (bl) {
             sp(&c->body, "    { uint bh = r%d & 0xFFFFFu; float4 bt = float4(0.0f);\n", hreg);
             for (int k = 0; k < bl_n; k++) {
@@ -444,6 +598,7 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
         break;
     case 0x942: break;  // BREAK: this thread leaves the barrier's set; the branch that follows does the leaving
     case 0xb60: case 0xb66: case 0xb63: case 0xb6c: case 0xb6f: case 0xb69: case 0x361: amp_tex(c, w, op); break;
+    case 0xf60: case 0xf66: case 0xf63: case 0xf6c: amp_tex(c, w, op); break;  // (the handle in a uniform register)
     case 0xb9b: amp_sust(c, w); break;
     case 0x947:  // BRA (its own condition in 87..90)
         if (AF(87, 90) != PT || AF(90, 91)) sp(&c->body, "    if (%s) { pc = %uu; continue; }\n", P2(), amp_pc(off + 16 + 4 * asf(w, 34, 82)));
@@ -767,12 +922,18 @@ static ShaderInfo *ampere_translate(const uint8_t *blob, size_t max_size, int st
         if (op == 0x944 && i + 1 <= end) label[i + 1] = 1;
     }
     c->branchy = any_branch;
+    amp_prov_reset();
     static int annotate = -1;
     if (annotate < 0) annotate = getenv("LARECOMP_SAVE_MSL") != NULL;
     for (size_t i = 0; i < end && !c->fail; i++) {
-        if (any_branch && label[i]) sp(&c->body, "  case %uu:\n", amp_pc((int64_t)i * 16));
+        if (any_branch && label[i]) {
+            sp(&c->body, "  case %uu:\n", amp_pc((int64_t)i * 16));
+            // (what the registers held is kept across a branch target: these handles are loaded once, at the top)
+        }
+        amp_prov_step(c, &code[i]);
         if (annotate) sp(&c->body, "    // %zx: %016llx_%016llx\n", i * 16 + 0x80, (unsigned long long)code[i].hi, (unsigned long long)code[i].lo);
         amp_insn(c, &code[i], (int64_t)i * 16);
+        amp_prov_apply(c, &code[i]);
         info->num_insts++;
     }
 #undef W_OP

@@ -1050,7 +1050,7 @@ static struct {
     uint32_t stream[16][2];
     int nstream;
     Range vbuf[16], ubuf[6][18], sbuf[6][16];
-    uint64_t tex[6][32], img[6][8], septex[6][32], sepsmp[6][32];
+    uint64_t tex[6][32], img[6][8], septex[6][128], sepsmp[6][32];  // (septex: FAST Fusion's terrain binds 34 to a fragment stage)
     NvnDescPool *tpool, *spool;
     float viewport[16][4];
     int32_t scissor[16][4];
@@ -2967,6 +2967,11 @@ static uint64_t shader_tex_handle(int stage, const ShaderTexture *t) {
         int k = (o - tb) / 8;
         return k >= 0 && k < 32 ? st.tex[5][k] : 0;
     }
+    if (t->bindless) {  // a graphics stage's separate texture and sampler (ampere.inc AMP_SEPTEX / AMP_SEPSMP)
+        int k = ((int)t->handle_offset - 0x168) / 8, m = ((int)t->bindless_offset - 0x568) / 8;
+        if (k < 0 || k >= 128 || m < 0 || m >= 32 || stage < 0 || stage > 5 || !st.septex[stage][k]) return 0;
+        return (st.septex[stage][k] & 0xFFFFF) | (st.sepsmp[stage][m] & ~0xFFFFFull);
+    }
     int slot = ((int)t->handle_offset - 0x20) / 8;  // 64-bit handles from offset 0x20
     return slot >= 0 && slot < 32 ? st.tex[stage][slot] : 0;
 }
@@ -4701,7 +4706,15 @@ static void gmem_chunk_decide(void) {
     gc_lazy = gmem_lazy();
     shift = 0;
     if (e) { uint64_t b = strtoull(e, NULL, 10) << 20; if (b) shift = 63 - __builtin_clzll(b); }
-    else if (gc_lazy) shift = 24;
+    else if (gc_lazy) {
+        // what crosses a chunk's end is copied per draw. FAST Fusion on a graphics card (its 6 GB heap is over every
+        // card's storage buffer range, so always lazy chunks): 256 MB chunks - an RTX 5070 copied 4.5 GB every 2 s in
+        // some races and fell to 47 fps (player log 2026-12-13); here 445 -> 95 MB every 2 s. Integrated GPUs keep
+        // 16 MB (their chunks are there to stay inside what the driver maps and the memory budget).
+        extern bool game_is_fusion(void);
+        bool card = g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+        shift = game_is_fusion() && card ? 28 : 24;
+    }
     else if (HEAP_MAX > lim && lim) shift = 63 - __builtin_clzll(lim);
     if (shift > 30) shift = 30;  // (1 GB at most: NVIDIA computes a block's length in signed 32 bits, a 2 GB range reads as negative)
     // The table holds GC_MAX chunks at most, and a stage's storage buffers (the windows, gfast, binding 17) its limit
@@ -8190,7 +8203,7 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
         NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
         const TexBackend *b = t ? (const TexBackend *)t->backend : NULL;
         if (!t) { LOG("[draw]   tex%d: none\n", i); continue; }
-        { int slot = ((int)pr->fi->tex[i].handle_offset - 0x20) / 8; uint64_t hd = (slot >= 0 && slot < 32) ? st.tex[1][slot] : 0;
+        { uint64_t hd = shader_tex_handle(1, &pr->fi->tex[i]);
           const NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[hd & 0xFFFFF];
           uint32_t sm = (uint32_t)(hd >> 20); const NvnSamplerDesc *sd = st.spool && sm < (uint32_t)st.spool->count ? &((NvnSamplerDesc *)st.spool->entries)[sm] : NULL;
           LOG("[draw]   tex%d view %d mask %#x target %u | base target %u | sampler %u filt %u/%u wrap %u %u\n", i, e->has_view, e->view.setmask, e->view.target,
@@ -9401,7 +9414,7 @@ static void exec_list(uint64_t handle, int depth) {
                 memcpy(&st.img[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 8, 8);
             break;
         case CMD_BIND_SEP_TEXTURES:
-            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 32 && r->x[0] < 6; i++)
+            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 128 && r->x[0] < 6; i++)
                 memcpy(&st.septex[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 8, 8);
             break;
         case CMD_BIND_SEP_SAMPLERS:

@@ -164,7 +164,7 @@ void check_game() {
     if (g_root.empty() || (!m && !r)) { g_game_state = G_NONE; g_game_msg = "No game selected"; return; }
     if (!m || !r) { g_game_state = G_BAD; g_game_msg = "Incomplete (exefs/main or romfs missing)"; return; }
     const GameVersion *gv = game_version_of(g_root.c_str());
-    if (!gv || strncmp(gv->key, "fast_", 5)) { g_game_state = G_WRONG; g_game_msg = "Not FAST Fusion 1.0.0"; return; }
+    if (!gv || strncmp(gv->key, "fast_", 5)) { g_game_state = G_WRONG; g_game_msg = "Not FAST Fusion with its 1.4 update"; return; }
     if (unpack_stale()) {  // (game_files_poll unpacks it again)
         g_game_state = G_BAD;
         g_game_msg = "Unpacked by an older version: it needs unpacking again";
@@ -623,7 +623,7 @@ void setup_popup(SDL_Window *win, bool ready) {
     // step 1
     bool s1 = !have && imp != IMP_RUNNING;
     head(1, "Select your game file", have || imp == IMP_RUNNING ? "Selected" : "Waiting for you", have || imp == IMP_RUNNING ? good : busy, s1);
-    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Your own FAST Fusion 1.0.0 dump:  a decrypted  .nup  file, or a folder that is already extracted.");
+    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Your own FAST Fusion dump with its 1.4 update:  a decrypted  .nup  file, or a folder that is already extracted.");
     y += 34 * S;
     if (working) ImGui::BeginDisabled();
     if (s1 ? pink_button("gf", "SELECT GAME FILE", F_body, ImVec2(x + 64 * S, y), ImVec2(330 * S, 54 * S)) : flat_button("Change game file", ImVec2(x + 64 * S, y + 2 * S), ImVec2(330 * S, 50 * S))) pick_game_file(win);

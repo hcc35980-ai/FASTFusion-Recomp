@@ -1344,8 +1344,8 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 dl->AddPolyline(t, 3, good, 0, 4 * S);
             } else dl->AddCircleFilled(ImVec2(x + 14 * S, sy + 14 * S), 7 * S, warn);
             text(F_body, ready ? good : warn, ImVec2(x + 44 * S, sy), ready ? "Game files ready." : busy ? "Setting up your game..." : "Game files needed.");
-            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Your own FAST Fusion 1.0.0 dump (.nup)");
-            text(F_small, C_DIM, ImVec2(x + text_w(F_small, "FAST Fusion 1.0.0   ") + 40 * S, sy + 44 * S), ready ? "Nintendo Switch 2" : "");
+            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Your own FAST Fusion dump, with its 1.4 update (.nup)");
+            text(F_small, C_DIM, ImVec2(x + text_w(F_small, "FAST Fusion 1.4   ") + 40 * S, sy + 44 * S), ready ? "Nintendo Switch 2" : "");
             const char *ver = fast_version();
             text(F_body, C_TEXT, ImVec2(ds.x - 150 * S - text_w(F_body, ver), sy), ver);
             if (has_upd) {  // (the notice: a new release is out)

@@ -22,7 +22,7 @@
 > [!IMPORTANT]
 > **Unofficial fan project.** Not affiliated with Shin'en Multimedia or Nintendo. **No game files and no game code
 > are included**, in this repository or in the downloads. You need your own legally obtained copy of FAST Fusion
-> 1.0.0. See [NOTICE.md](NOTICE.md).
+> with its 1.4 update. See [NOTICE.md](NOTICE.md).
 
 > [!NOTE]
 > **Made almost entirely with AI.** This is a fork of [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai.
@@ -101,7 +101,7 @@
    [Releases page](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest) and unpack it anywhere.
    No installer, no administrator rights.
 2. **Start `FAST Fusion.exe`.** It is the only program: title screen, setup and game.
-3. **Select game file:** your own FAST Fusion 1.0.0 as a decrypted `.nup`, or **Select folder** for a folder that
+3. **Select game file:** your own FAST Fusion with its 1.4 update as a decrypted `.nup` (one that holds the base game and the update works), or **Select folder** for a folder that
    already holds the extracted game (`exefs` and `romfs`). No keys are needed.
 4. **The second step runs by itself.** It unpacks the game and rebuilds its program for your PC, with a progress
    bar. It takes a few minutes, only once.
@@ -124,7 +124,7 @@ Under RecompLauncher the updater is off, because RecompLauncher installs the rel
 | GPU | Vulkan 1.3 with a current driver. A discrete card is recommended |
 | RAM | 8 GB |
 | Disk | About 5 GB: the release, the unpacked game and the built game code |
-| Game | Your own copy of FAST Fusion 1.0.0 (title ID `040041E0212AE000`), base game, as a decrypted `.nup` |
+| Game | Your own copy of FAST Fusion with its 1.4 update (title ID `040041E0212AE000`), as a decrypted `.nup` |
 
 How to dump your own game from your own console is covered by the Switch homebrew community's guides. This project
 cannot help you get the game any other way.
@@ -163,7 +163,7 @@ Every key and button can be changed under SETTINGS > CONTROLS.
 | NVIDIA DLSS | Not planned for now: FSR covers every graphics card |
 | Linux, macOS, Steam Deck, Android | Not built or tested for this fork |
 
-Only the base game 1.0.0 is supported. Other versions are refused with a clear message.
+Only the game with its 1.4 update is supported (main program build ID `E76E60EF...`). The first release without the update, and other versions, are refused with a clear message.
 
 ## RecompLauncher
 
