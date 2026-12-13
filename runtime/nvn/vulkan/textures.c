@@ -39,9 +39,14 @@ static VkFormat depth24_stencil8(void) {
         // in its place, soft and shimmering; LARECOMP_VK_D24=1 keeps D24S8 anyway)
         extern bool vk_fsr_available(void);
         bool fsr = !e && vk_fsr_available();
-        bool ok = (p.optimalTilingFeatures & want) == want && !(e && !atoi(e)) && !fsr;
+        // FAST Fusion: always D32S8 - with D24S8 and FSR off (NVIDIA RTX 5080) every ship blew up at the start of the
+        // tracks with terrain (Tempesta, the snow track); D32S8, as on AMD, races them fine. LARECOMP_VK_D24=1: D24S8.
+        extern bool game_is_fusion(void);
+        bool fusion = !e && game_is_fusion();
+        bool ok = (p.optimalTilingFeatures & want) == want && !(e && !atoi(e)) && !fsr && !fusion;
         f = ok ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
-        LOG("[vk] depth24 stencil8: %s%s\n", ok ? "D24_UNORM_S8_UINT" : "D32_SFLOAT_S8_UINT", fsr ? " (FSR is here)" : "");
+        LOG("[vk] depth24 stencil8: %s%s%s\n", ok ? "D24_UNORM_S8_UINT" : "D32_SFLOAT_S8_UINT", fsr ? " (FSR is here)" : "",
+            fusion ? " (FAST Fusion)" : "");
     }
     return f;
 }
