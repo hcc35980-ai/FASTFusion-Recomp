@@ -274,6 +274,9 @@ static void run(VkCommandBuffer cb, const void *p) {
     barrier(cb);
 }
 
+// FSR is on and its library loads here (textures.c depth24_stencil8: FSR reads only 32-bit float depth)
+bool vk_fsr_available(void) { return vk_fsr_enabled() && load(); }
+
 bool vk_fsr_upscale(VkCommandBuffer cb, const FsrIn *in) {
     if (!vk_fsr_enabled() || !load()) return false;
     if (!surface(in->color_fmt) || !surface(in->mv_fmt) || !surface(in->out_fmt) ||
