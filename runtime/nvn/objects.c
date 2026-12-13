@@ -855,11 +855,23 @@ NVN(nvnWindowBuilderGetTexture) {
 NVN(nvnWindowBuilderGetPresentInterval) { RET(G(uint32_t, A(0), 0x20)); }
 NVN(nvnWindowBuilderGetNumActiveTextures) { RET(G(uint32_t, A(0), 0x24)); }
 
+// The window's textures (vulkan/textures.c tex_cap: their shown part is the crop, not the whole texture)
+// (by their storage too: another texture object on the same memory - an alias - is the same picture)
+static const NvnTexture *g_nvn_window_tex[16];
+static int g_nvn_window_ntex;
+bool nvn_is_window_texture(const NvnTexture *t) {
+    for (int i = 0; i < g_nvn_window_ntex; i++) {
+        const NvnTexture *w = g_nvn_window_tex[i];
+        if (w == t || (w && t && w->addr && w->addr == t->addr && w->width == t->width && w->height == t->height)) return true;
+    }
+    return false;
+}
 NVN(nvnWindowInitialize) {
     NvnWindow *w = calloc(1, sizeof *w);
     w->num = (int)G(uint32_t, A(1), 0x10);
     if (w->num > 8) w->num = 8;
     memcpy(w->textures, (void *)(uintptr_t)G(uint64_t, A(1), 0x18), w->num * 8);
+    for (int i = 0; i < w->num && g_nvn_window_ntex < 16; i++) g_nvn_window_tex[g_nvn_window_ntex++] = HOST(NvnTexture, w->textures[i]);
     w->interval = (int)G(uint32_t, A(1), 0x20);
     g_present_interval = w->interval;
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
