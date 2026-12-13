@@ -150,6 +150,15 @@ static bool overlap_on(void) {
     if (on < 0) {
         const char *e = getenv("LARECOMP_GPU_OVERLAP"), *w = getenv("LARECOMP_OVERLAP_WATCH");
         uint32_t g;
+        // FAST Fusion reads back what its GPU work produced in the same frame (its ships' contact with the terrain):
+        // with the fence wait a frame late every ship blew up at the start of terrain tracks when FSR was off (NVIDIA
+        // RTX 5080; LARECOMP_GPU_OVERLAP=0 fixed it). Off by default for it; LARECOMP_GPU_OVERLAP=1 still forces it on.
+        extern bool game_is_fusion(void);
+        if (!e && game_is_fusion()) {
+            on = 0;
+            LOG("[vk] GPU overlap off for FAST Fusion (its GPU results are read the same frame; LARECOMP_GPU_OVERLAP=1 forces it on)\n");
+            return on;
+        }
         if (gmir_on()) {  // (no watch needed: see above)
             on = !e || atoi(e) != 0;
             LOG("[vk] GPU overlap %s with shader global memory as copies (the game's frame fence waited one frame late; "
