@@ -262,7 +262,13 @@ static float tex_cap(const NvnTexture *t, const TexBackend *b) {
     extern double output_scale_fusion_k(void);
     float fk = (float)output_scale_fusion_k();
     float cw = fminf(1920.0f * g_al_x / fk, 3840.0f), ch = fminf(1080.0f * g_al_y / fk, 2160.0f);
-    float k = fminf(cw / ((float)t->width * g_al_x), ch / ((float)t->height * g_al_y));
+    // The window's textures are 3840x2160 with the game's 1920x1080 picture in a corner (nvnWindowSetCrop): held to the
+    // size by the whole texture, the shown corner got half of it - a 3440x1440 screen drew it at 1720x720, upscaled 2x
+    // by the window step. The corner is what must fit.
+    extern bool nvn_is_window_texture(const NvnTexture *t);
+    bool win = nvn_is_window_texture(t);
+    float uw = win ? fminf((float)t->width, 1920.0f) : (float)t->width, uh = win ? fminf((float)t->height, 1080.0f) : (float)t->height;
+    float k = fminf(cw / (uw * g_al_x), ch / (uh * g_al_y));
     return k < 1 ? k : 1;
 }
 // Wide window (FAST Fusion): a draw into a screen-shaped target that is wider than 16:9 gets its clip x squeezed
