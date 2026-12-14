@@ -4720,9 +4720,12 @@ static void gmem_chunk_decide(void) {
         // card's storage buffer range, so always lazy chunks): 256 MB chunks - an RTX 5070 copied 4.5 GB every 2 s in
         // some races and fell to 47 fps (player log 2026-12-13); here 445 -> 95 MB every 2 s. Integrated GPUs keep
         // 16 MB (their chunks are there to stay inside what the driver maps and the memory budget).
+        // (started from the title screen, Vulkan comes up before the game is known: this fork's game is FAST Fusion
+        // then - v0.1.12 asked game_is_fusion() alone, and players' logs said 16 MB)
         extern bool game_is_fusion(void);
+        extern const struct GameVersion *game_version(void);
         bool card = g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-        shift = game_is_fusion() && card ? 28 : 24;
+        shift = (game_is_fusion() || !game_version()) && card ? 28 : 24;
     }
     else if (HEAP_MAX > lim && lim) shift = 63 - __builtin_clzll(lim);
     if (shift > 30) shift = 30;  // (1 GB at most: NVIDIA computes a block's length in signed 32 bits, a 2 GB range reads as negative)
