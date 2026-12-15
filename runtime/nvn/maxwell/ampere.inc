@@ -565,10 +565,19 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
     case 0xb82: {  // LDC: c[idx][register + offset]
         int idx = AF(54, 59), type = AF(73, 76);
         if (type != 4 && type != 5) { fail(c, "ampere: ldc of type %d", type); break; }
-        for (int k = 0; k < (type == 5 ? 2 : 1); k++) {
-            char dyn[16], cb[128];
-            set_reg(c, d == RZ ? RZ : d + k, cbuf_ref(c, idx, AF(38, 54) + 4 * k, a == RZ ? NULL : reg(c, a, dyn), cb));
+        int n = type == 5 ? 2 : 1;
+        char dynb[16];
+        const char *dyn = a == RZ ? NULL : reg(c, a, dynb);
+        // LDC.64 R0, c[i][R0 + x]: the address register is also a destination. Read it once before the writes, or the
+        // second word comes from c[i][<first word> + x + 4] (as translate.c's Maxwell LDC; FAST Fusion's terrain
+        // vertex shader reads its grid corners this way: without it the ground patches fold into thin strips)
+        bool overlap = dyn && d != RZ && n > 1 && a >= d && a < d + n;
+        if (overlap) { sp(&c->body, "    { uint ldc_addr = %s;\n", dyn); dyn = "ldc_addr"; }
+        for (int k = 0; k < n; k++) {
+            char cb[128];
+            set_reg(c, d == RZ ? RZ : d + k, cbuf_ref(c, idx, AF(38, 54) + 4 * k, dyn, cb));
         }
+        if (overlap) sp(&c->body, "    }\n");
         break;
     }
     case 0xab9: {  // ULDC: a constant buffer word (or two) into a uniform register

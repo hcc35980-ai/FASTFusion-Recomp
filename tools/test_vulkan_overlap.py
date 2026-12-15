@@ -79,6 +79,7 @@ static int pages_cpu_written(uint64_t addr, uint64_t size, uint32_t since, uint3
 }
 static const char *heap_tracking_reason(void) { return "the guest heap is driver memory (dma-buf), which the OS can't track"; }
 ''' + decide + r'''
+bool game_is_fusion(void) { return getenv("TEST_FUSION") != NULL; }
 static bool gmir_on(void) { return copies; }
 int main(int argc, char **argv) {
     assert(argc == 3);
@@ -857,6 +858,11 @@ with tempfile.TemporaryDirectory(prefix='vulkan-overlap-') as temporary:
         env.pop('LARECOMP_OVERLAP_WATCH', None)
         if name == 'decide':  # default on with tracking, off without (unless forced), =0 off
             env.pop('LARECOMP_GPU_OVERLAP', None)
+            env.pop('TEST_FUSION', None)
+            fusion = dict(env, TEST_FUSION='1')
+            for mode in ('tracked', 'copies'):
+                subprocess.run([str(exe), mode, 'off'], check=True, timeout=10, env=fusion)
+                subprocess.run([str(exe), mode, 'on'], check=True, timeout=10, env=dict(fusion, LARECOMP_GPU_OVERLAP='1'))
             subprocess.run([str(exe), 'tracked', 'on'], check=True, timeout=10, env=env)
             subprocess.run([str(exe), 'untracked', 'off'], check=True, timeout=10, env=env)
             subprocess.run([str(exe), 'untracked', 'on'], check=True, timeout=10, env=dict(env, LARECOMP_GPU_OVERLAP='1'))

@@ -29,7 +29,8 @@ typedef int VkResult;
 enum { VK_SUCCESS=0, VK_TIMEOUT=2, VK_ERROR_OUT_OF_HOST_MEMORY=-1, VK_ERROR_DEVICE_LOST=-4,
        VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO=1000207004 };
 typedef struct { int sType; unsigned semaphoreCount; const int *pSemaphores; const uint64_t *pValues; } VkSemaphoreWaitInfo;
-static struct { int dev, timeline; } g_vk={1,2};
+enum { VK_PHYSICAL_DEVICE_TYPE_CPU=4 };
+static struct { int dev, timeline; struct { int deviceType; } props; } g_vk={1,2,{0}};
 static unsigned calls, faults, dumps, accounts;
 static uint64_t resolved, stat_wait_ns, cum_wait, ticks;
 static const char *wait_why;
@@ -54,13 +55,17 @@ static VkResult vkGetSemaphoreCounterValue(int device, int semaphore, uint64_t *
 }
 static VkResult vkWaitSemaphores(int device, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
     assert(device==1 && info->semaphoreCount==1 && *info->pSemaphores==2 && *info->pValues==9);
-    assert(timeout==10000000000ull); calls++;
+    assert(timeout==(g_vk.props.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU ? 90000000000ull : 10000000000ull)); calls++;
     return result;
 }
 ''' + check + '\n' + query + '\n' + wait + r'''
 int main(int argc, char **argv) {
     assert(argc==2);
     const char *mode=argv[1];
+    if (!strcmp(mode,"wait-cpu-timeout")) {
+        g_vk.props.deviceType=VK_PHYSICAL_DEVICE_TYPE_CPU;
+        mode="wait-timeout";
+    }
     if (!strcmp(mode,"query-ok")) {
         assert(vk_completed_seq()==42 && calls==1);
     } else if (!strncmp(mode,"query-",6)) {
@@ -97,11 +102,13 @@ with tempfile.TemporaryDirectory(prefix='vulkan-sync-', dir=build) as directory:
     failures=[]
     recorder = 'rec_submitted()' in wait  # (the recorder thread's branch: its two cases too)
     ok = ('query-ok','wait-zero','wait-ok') + (('wait-recorder','wait-unqueued') if recorder else ())
-    for mode in ok + ('query-lost','query-memory','wait-timeout','wait-lost'):
+    cpu = ('wait-cpu-timeout',) if 'VK_PHYSICAL_DEVICE_TYPE_CPU' in wait else ()
+    for mode in ok + cpu + ('query-lost','query-memory','wait-timeout','wait-lost'):
         run = subprocess.run([str(exe),mode],capture_output=True,text=True,timeout=5)
         success = mode in ok
         if run.returncode!=(0 if success else 17) or run.stdout!=('completed\n' if success else ''):
             failures.append((mode,run)); continue
         if mode=='wait-timeout': assert '10 s' in run.stderr and '9' in run.stderr,run
+        if mode=='wait-cpu-timeout': assert '90 s' in run.stderr and '9' in run.stderr,run
     assert not failures, failures
 print('PASS: successful/empty waits, successful counter queries, timeout and API-error termination')
