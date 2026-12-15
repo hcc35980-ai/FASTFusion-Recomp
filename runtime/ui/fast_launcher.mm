@@ -33,6 +33,12 @@
 
 #include "../gamebuild.h"
 #include "../gamelib.h"
+#if defined(_WIN32) && LARECOMP_IOSEXPORT
+#include "../androidexport.h"
+#define FAST_ANDROID_EXPORT 1
+#else
+#define FAST_ANDROID_EXPORT 0
+#endif
 extern "C" {
 #include "input_bind.h"
 #include "game_addresses.h"
@@ -715,6 +721,7 @@ bool pink_button(const char *id, const char *label, ImFont *f, ImVec2 at, ImVec2
 bool flat_button(const char *label, ImVec2 at, ImVec2 size);
 // ---------------------------------------------------------------- pages
 #include "fast_game_files.inc"
+#include "fast_android.inc"
 
 // the version of this copy: version.txt beside the program (tools/release_fast.sh writes it)
 const char *fast_version() {
@@ -772,6 +779,7 @@ void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     ImGui::BeginChild("status", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
     section("GAME FILES");
     rows_game_files(win, cw);
+    rows_android();
     section("QUICK SETTINGS");
     rows_quick();
     section("THIS PC");
@@ -1508,6 +1516,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext(ctx);
     ImGui::SetCurrentContext(prev_ctx);
+    and_stop();
     if (g_import_thread.joinable()) g_import_thread.join();
     return g_root.c_str();
 }

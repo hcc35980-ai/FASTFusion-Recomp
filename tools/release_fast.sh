@@ -31,7 +31,7 @@ K="$OUT/builder"  # (what goes into builder.zip)
 mkdir -p "$A" "$K/gamelib-src"
 cp $WIN_B/lasrecomp.exe "$A/"
 cp $WIN_B/lasrecomp.dll.a "$K/"
-tools/zig_slim.sh $(make -s print-genflags)  # (zig with its runtime built ahead of time)
+ANDROID_FLAGS="$(make -s print-android-flags)" tools/zig_slim.sh $(make -s print-genflags)  # (zig with its runtime built ahead of time; + the phone's headers)
 cp -R build/helper/lasgen "$K/"
 cp -R build/zig-slim "$K/zig"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt "$K/gamelib-src/"

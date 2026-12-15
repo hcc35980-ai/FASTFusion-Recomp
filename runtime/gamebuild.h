@@ -12,7 +12,9 @@ extern "C" {
 
 // What the library is built for: this machine (the game plays here), or iOS (any desktop: the library for the
 // exported app, runtime/iosexport.c - the bundled zig compiles for arm64 iOS, the kit's lld links)
-enum { GAMEBUILD_HOST = 0, GAMEBUILD_IOS = 1 };
+// FAST: or Android (any desktop: the launcher's "Build for Android", runtime/androidexport.c - the bundled zig compiles
+// for aarch64-linux-musl, the same library the app would build on the phone)
+enum { GAMEBUILD_HOST = 0, GAMEBUILD_IOS = 1, GAMEBUILD_ANDROID = 2 };
 
 typedef struct {
     // now and then, from the calling thread: how far the whole build is (0..1) and what it's doing

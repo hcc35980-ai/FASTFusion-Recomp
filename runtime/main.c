@@ -367,7 +367,7 @@ int main(int argc, char **argv) {
 #endif
 #if LARECOMP_IOSEXPORT
     for (int i = 1; i < argc; i++)  // (a command-line run: its lines to the terminal as well as the log)
-        if (!strcmp(argv[i], "--build-ios")) { plat_cli_begin(); break; }
+        if (!strcmp(argv[i], "--build-ios") || !strcmp(argv[i], "--build-android")) { plat_cli_begin(); break; }
 #endif
     plat_init();
 #ifdef LARECOMP_DYN_BASE
@@ -397,13 +397,14 @@ int main(int argc, char **argv) {
     bool direct = false;
     bool prepare = false;
     const char *prep_game = NULL, *prep_keys = NULL;
-    bool build_ios = false;
+    bool build_ios = false, build_android = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--play")) skip_launcher = true;
         else if (!strcmp(argv[i], "--direct")) direct = true;  // ("FAST RMX.exe": the game with its saved settings)
         else if (!strcmp(argv[i], "--prepare")) prepare = true;  // (the setup without a window: fast_prepare)
         else if (!strncmp(argv[i], "--game=", 7)) prep_game = argv[i] + 7;
         else if (!strncmp(argv[i], "--keys=", 7)) prep_keys = argv[i] + 7;
+        else if (!strcmp(argv[i], "--build-android")) build_android = true;
         else if (!strcmp(argv[i], "--build-ios")) {  // <kit.laskit> [game files]: the iOS app, then exit
             build_ios = true;
             if (i + 1 < argc && !realpath(argv[++i], arg_kit)) snprintf(arg_kit, sizeof arg_kit, "%s", argv[i]);
@@ -419,11 +420,16 @@ int main(int argc, char **argv) {
         menu_sfx_load_now();
     }
 #if LARECOMP_IOSEXPORT
+    if (build_android) {
+        extern bool androidexport_run_cli(const char *game_dir);
+        return androidexport_run_cli(root) ? 0 : 1;
+    }
     if (build_ios) {  // (the iOS export without the start screen: runtime/iosexport.c)
         extern bool iosexport_run_cli(const char *kit, const char *game_dir);
         return iosexport_run_cli(arg_kit, root) ? 0 : 1;
     }
 #else
+    if (build_android) return 1;
     if (build_ios) { fprintf(stderr, "the iOS export isn't in this build of LAS Recomp\n"); return 1; }
 #endif
     if (prepare) {

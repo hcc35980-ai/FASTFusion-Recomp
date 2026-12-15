@@ -4,13 +4,13 @@ This x86-64 build uses native SDL3 and Vulkan. It requires AVX2, glibc 2.38 or n
 
 ## AppImage setup for SteamOS, CachyOS and desktop Linux
 
-Use the **.AppImage** under Preview 2 assets. The source ZIP contains code for developers. The older tar package belongs to Preview 1. SteamOS and CachyOS are targets for testing. Neither has been verified on physical hardware.
+Choose **Linux (Experimental)** in the v1.0.0 release. The source ZIP contains code for developers. The older tar package belongs to Preview 1. SteamOS and CachyOS are targets for testing. Neither has been verified on physical hardware.
 
-1. Download the [Linux x86-64 AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage). In Properties, allow the file to run as a program.
+1. Download the [Linux x86-64 AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage). In Properties, allow the file to run as a program.
 2. Open it in Desktop Mode. FAST Fusion's own launcher handles folder selection and settings. Select your extracted 1.4 folder, let the first build finish and choose Play. Keep that folder writable and in place.
 3. On Steam Deck, add the AppImage to Steam as a non-Steam game, leave compatibility tools off and choose a gamepad layout. For the Performance default on a new profile outside Gaming Mode, pass `--deck`.
 
-If your distribution cannot mount AppImages, run `./FASTFusion-v0.2.0-Linux-x86_64.AppImage --appimage-extract-and-run`. RecompLauncher extracts AppImages and starts AppRun. The embedded manifest leaves setup to FAST Fusion and keeps managed saves, settings and logs under RecompLauncher's data folder. Standalone profiles stay separate.
+If your distribution cannot mount AppImages, run `./FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage --appimage-extract-and-run`. RecompLauncher extracts AppImages and starts AppRun. The embedded manifest leaves setup to FAST Fusion and keeps managed saves, settings and logs under RecompLauncher's data folder. Standalone profiles stay separate.
 
 ## Legacy tar archive (Preview 1 only)
 
@@ -33,7 +33,7 @@ Settings, saves and the latest log are in `$XDG_DATA_HOME/fastfusion-recomp`, no
 
 ## Validation
 
-Experimental Linux preview. The native app and game library were built on Debian 13 under WSL2. Software Vulkan reached the first Time Attack starting grid at 480x270. The CPU renderer managed about one frame per second there. This only verifies startup and rendering. The 1280x800 launcher and simulated controller handoff were also tested. Physical Deck controls, Gaming Mode, audio, suspend and resume, native hardware speed and the Windows build through Proton still need hardware testing.
+Linux remains experimental. The native app and game library were built on Debian 13 under WSL2. Software Vulkan reached the first Time Attack starting grid at 480x270. The CPU renderer managed about one frame per second there. This only verifies startup and rendering. The 1280x800 launcher and simulated controller handoff were also tested. Physical Deck controls, Gaming Mode, audio, suspend and resume, native hardware speed and the Windows build through Proton still need hardware testing.
 
 ## Building the portable host
 

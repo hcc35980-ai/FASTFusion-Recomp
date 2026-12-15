@@ -40,6 +40,21 @@ ZipReader *zip_open(const char *path, char *why, size_t why_size) {
     return r;
 }
 
+ZipReader *zip_open_stream(FILE *file, char *why, size_t why_size) {
+    ZipReader *r = calloc(1, sizeof *r);
+    if (!r) {
+        snprintf(why, why_size, "Out of memory");
+        return NULL;
+    }
+    if (!mz_zip_reader_init_cfile(&r->z, file, 0, 0)) {
+        zip_why(&r->z, "Selected pack", why, why_size);
+        free(r);
+        return NULL;
+    }
+    r->path = strdup("Selected pack");
+    return r;
+}
+
 const char *zip_path(const ZipReader *r) { return r->path; }
 
 void zip_close(ZipReader *r) {
@@ -111,6 +126,35 @@ bool zip_extract(ZipReader *r, const char *prefix, const char *dir, char *why, s
         if (e.mode & 0111) chmod(out, e.mode & 0777);
 #endif
     }
+    return true;
+}
+
+// a ".." step in an entry's name (a file named "a..b" is fine: FAST Fusion's romfs has one)
+static bool dotdot_step(const char *name) {
+    for (const char *p = name; *p;) {
+        size_t n = strcspn(p, "/\\");
+        if (n == 2 && p[0] == '.' && p[1] == '.') return true;
+        p += n;
+        if (*p) p++;
+    }
+    return false;
+}
+
+bool zip_extract_one(ZipReader *r, int i, const char *dir, char *why, size_t why_size) {
+    ZipEntry e;
+    if (!zip_entry_at(r, i, &e)) { zip_why(&r->z, "entry", why, why_size); return false; }
+    const char *rel = e.name;
+    while (*rel == '/') rel++;
+    if (!*rel) return true;
+    if (dotdot_step(rel) || strchr(rel, ':')) { snprintf(why, why_size, "%s: unsafe name", e.name); return false; }
+    if (e.is_symlink) { snprintf(why, why_size, "%s: a link (none is expected)", e.name); return false; }
+    char out[2048];
+    snprintf(out, sizeof out, "%s" SEP "%s", dir, rel);
+    for (char *c = out + strlen(dir) + 1; *c; c++) if (*c == '/') *c = SEP[0];
+    if (e.is_dir) { mkdirs(out); return true; }
+    char *slash = strrchr(out, SEP[0]);
+    if (slash) { *slash = 0; mkdirs(out); *slash = SEP[0]; }
+    if (!mz_zip_reader_extract_to_file(&r->z, (mz_uint)i, out, 0)) { zip_why(&r->z, e.name, why, why_size); return false; }
     return true;
 }
 

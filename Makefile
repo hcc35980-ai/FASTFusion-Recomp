@@ -100,7 +100,7 @@ EXPORTFLAG := -DLARECOMP_IOSEXPORT=$(IOSEXPORT)
 ifeq ($(IOSEXPORT),1)
 MINIZ_OBJ := $(B)/third_party/miniz.o
 else
-RT_SRC   := $(filter-out runtime/zipfile.c runtime/iosexport.c,$(RT_SRC))
+RT_SRC   := $(filter-out runtime/zipfile.c runtime/iosexport.c runtime/androidexport.c,$(RT_SRC))
 UI_SRC   := $(filter-out runtime/ui/ios_export_ui.mm,$(UI_SRC))
 UI_OBJ   := $(patsubst runtime/%.mm,$(B)/rt/%.o,$(UI_SRC))
 endif
@@ -230,6 +230,16 @@ GAMELIB_BASE_ID := $(shell (cat $(GAMELIB_BASE_SRCS); echo '$(GENFLAGS) $(GAMELI
 # _FILE_OFFSET_BITS) - so the exported app's runtime accepts it whichever desktop built it
 GENFLAGS_IOS := $(GENFLAGS_BASE) -DLARECOMP_DYN_BASE
 GAMELIB_IOS_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS_IOS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
+# FAST: the Android library the launcher's "Build for Android" makes (runtime/gamebuild.c GAMEBUILD_ANDROID): the app's
+# flags and id, as android/app/src/main/cpp/CMakeLists.txt computes them (its GAMELIB_CFLAGS; the files in the same order,
+# the patch tables sorted) - the app loads only a library with its own id. Keep the two in step.
+GAMELIB_ANDROID_CFLAGS := -O1 -g0 -fno-strict-aliasing -Wno-return-type -Wno-unused-label -fvisibility=hidden -mllvm -disable-licm-promotion -fPIC -DLARECOMP_DYN_BASE -mllvm -dag-maps-huge-region=500 -fno-sanitize=undefined -fno-stack-protector
+GAMELIB_ANDROID_SRCS := tools/game_addresses.py runtime/game_addresses/versions.h $(sort $(wildcard runtime/game_addresses/patches_v*.h)) \
+                        tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py tools/patches_fusion.py tools/chunk_bounds.py \
+                        tools/simd_c.py tools/rando/patch_variants.json tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
+                        runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
+# Keep the phone pack hash in sync with las_id in android/app/src/main/cpp/CMakeLists.txt.
+GAMELIB_ANDROID_ID := $(shell (cat tools/game_addresses.py; sed 's/FAST Fusion 1\.4"/FAST Fusion 1.0.0"/g' runtime/game_addresses/versions.h; cat $(wordlist 3,$(words $(GAMELIB_ANDROID_SRCS)),$(GAMELIB_ANDROID_SRCS)); echo '$(GAMELIB_ANDROID_CFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
 
 RT_OBJ   := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(RT_SRC)))
 # no path of this machine in what ships: debug info and __FILE__ name the checkout as "." (Windows: its C:/ form too)
@@ -253,6 +263,8 @@ $(B)/rt/gamebuild.o: $(GAMELIB_SRCS) $(GAMELIB_BASE_SRCS) Makefile
 $(B)/rt/gamebuild.o: RTFLAGS += -DGAMELIB_ID='"$(GAMELIB_ID)"' -DGAMELIB_BASE_ID='"$(GAMELIB_BASE_ID)"' \
                                 -DGAMELIB_CFLAGS='"$(strip $(filter-out -Iruntime,$(GENFLAGS)))"' \
                                 -DGAMELIB_SHARED='"$(GAMELIB_SHARED)"' \
+                                -DGAMELIB_ANDROID_ID='"$(GAMELIB_ANDROID_ID)"' \
+                                -DGAMELIB_ANDROID_CFLAGS='"$(GAMELIB_ANDROID_CFLAGS)"' \
                                 -DGAMELIB_IOS_ID='"$(GAMELIB_IOS_ID)"' \
                                 -DGAMELIB_IOS_CFLAGS='"$(strip $(filter-out -Iruntime,$(GENFLAGS_IOS)))"' \
                                 -DIOS_MIN='"$(IOS_MIN)"'
@@ -509,6 +521,9 @@ build/test_shaders: tools/test_shaders.m runtime/nvn/maxwell/translate.c runtime
 	clang -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
 
 # the game code flags, for tools/release_fast.sh (the bundled compiler is prepared with them)
+print-android-flags:
+	@echo $(GAMELIB_ANDROID_CFLAGS)
+
 print-genflags:
 	@echo $(strip $(filter-out -Iruntime,$(GENFLAGS)))
 

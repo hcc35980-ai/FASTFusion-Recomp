@@ -46,6 +46,11 @@ case "${TARGET#*-}" in
     linux)   inc='linux|glibc'; src='glibc' ;;
     windows) inc='windows|mingw'; src='mingw' ;;
 esac
+# FAST: and the Android game code (runtime/gamebuild.c GAMEBUILD_ANDROID, the launcher's "Build for Android"): musl's
+# headers for aarch64-linux-musl (about 10 MB; it links -nostdlib, so no libc sources)
+case "${TARGET#*-}" in
+    windows|macos) inc="$inc|^aarch64-linux-musl$|^aarch64-linux-any$|^any-linux-any$|^generic-musl$" ;;
+esac
 for d in "$L"/libc/include/*; do basename "$d" | grep -qE "$inc" || rm -rf "$d"; done
 for d in "$L"/libc/*; do n=$(basename "$d"); [ "$n" = include ] || echo "$n" | grep -qE "^($src)$" || rm -rf "$d"; done
 rm -rf "$L/libcxx" "$L/libcxxabi" "$L/libtsan" "$L/docs" build/zig/doc  # (lib/std stays: zig cc builds compiler_rt with it)

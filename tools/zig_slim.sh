@@ -27,9 +27,14 @@ done
 printf '#include "cpu.h"\n#include "simd.h"\n' > $W/probe.c
 $Z/zig.exe cc "${flags[@]}" -Iruntime -c $W/probe.c -o $W/probe.o -MD -MF $W/probe.d
 $Z/zig.exe cc "${flags[@]}" -Iruntime '-DGAMELIB_ID="0"' -c tools/gamelib_entry.c -o $W/entry.o -MD -MF $W/entry.d
+# FAST: and for the phone (runtime/gamebuild.c GAMEBUILD_ANDROID: the launcher's "Build for Android"), musl's headers
+# for aarch64-linux-musl with the app's flags (the Makefile's GAMELIB_ANDROID_CFLAGS, passed as ANDROID_FLAGS)
+aflags=(-target aarch64-linux-musl ${ANDROID_FLAGS:-} -DLARECOMP_DYN_BASE -fPIC)
+$Z/zig.exe cc "${aflags[@]}" -Iruntime -c $W/probe.c -o $W/aprobe.o -MD -MF $W/aprobe.d
+$Z/zig.exe cc "${aflags[@]}" -Iruntime '-DGAMELIB_ID="0"' -c tools/gamelib_entry.c -o $W/aentry.o -MD -MF $W/aentry.d
 cp -R $Z/lib/include $O/lib/  # (the compiler's own headers, every target: see the top)
 n=$(find $O/lib/include -type f | wc -l)
-for h in $(cat $W/probe.d $W/entry.d | tr ' ' '\n' | tr -d '\r' | sed -n 's|^build/zig/lib/|lib/|p' | sort -u); do
+for h in $(cat $W/probe.d $W/entry.d $W/aprobe.d $W/aentry.d | tr ' ' '\n' | tr -d '\r' | sed -n 's|^build/zig/lib/|lib/|p' | sort -u); do
     [ -f "$O/$h" ] && continue
     mkdir -p "$O/$(dirname "$h")"
     cp "$Z/$h" "$O/$h"
@@ -72,6 +77,9 @@ $O/zig.exe cc "${flags[@]}" -Iruntime -c $W/probe.c -o $W/probe2.o
 $O/zig.exe cc "${flags[@]}" -Iruntime '-DGAMELIB_ID="0"' -c tools/gamelib_entry.c -o $W/entry2.o
 (cd $W && "$OA/zig.exe" lld-link "@$(cygpath -w "$OA/rt/link.rsp")" "-LIBPATH:$(cygpath -w "$OA/rt")" \
     -OUT:probe2.dll dll.o host.a) || { echo "tools/zig_slim.sh: the slim zig's link failed"; exit 1; }
+$O/zig.exe cc "${aflags[@]}" -Iruntime -c $W/probe.c -o $W/aprobe2.o  # (FAST: the phone's, linked as gamebuild.c does)
+$O/zig.exe cc -target aarch64-linux-musl -shared -nostdlib -Wl,-z,max-page-size=16384 -o $W/aprobe2.so $W/aprobe2.o \
+    || { echo "tools/zig_slim.sh: the slim zig's Android link failed"; exit 1; }
 built=$(find $W/cache2 -name '*.lib' | wc -l)
 [ "$built" = 0 ] || { echo "tools/zig_slim.sh: the slim zig still built $built libraries"; exit 1; }
 echo "build/zig-slim: $n headers, $(ls $O/rt | wc -l) runtime files, $(find $O -type f | wc -l) files, $(du -sh $O | cut -f1)"

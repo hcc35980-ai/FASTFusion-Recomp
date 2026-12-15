@@ -4,6 +4,7 @@
 // convention): the linker comes out executable on every host, which a folder on Windows can't give.
 #pragma once
 #include <stdbool.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
@@ -17,6 +18,8 @@ typedef struct ZipWriter ZipWriter;
 
 // ---- reading
 ZipReader *zip_open(const char *path, char *why, size_t why_size);
+// Borrow a seekable stream. The caller closes it after zip_close.
+ZipReader *zip_open_stream(FILE *file, char *why, size_t why_size);
 void zip_close(ZipReader *z);
 const char *zip_path(const ZipReader *z);  // the file it was opened from
 int zip_count(const ZipReader *z);
@@ -30,6 +33,9 @@ void *zip_read(ZipReader *z, int i, size_t *size);
 // entry is refused.
 bool zip_extract(ZipReader *z, const char *prefix, const char *dir, char *why, size_t why_size,
                  bool (*cancelled)(void));
+// FAST: entry i into dir under its own name (folders made), as zip_extract does for one entry - so a caller can show
+// progress over a 4 GB archive (runtime/androidimport.c). false (why) on failure.
+bool zip_extract_one(ZipReader *z, int i, const char *dir, char *why, size_t why_size);
 
 // ---- writing (zip64 only when an entry or the archive needs it). Entries cloned from another archive keep everything,
 // their Unix mode included; a file added here gets no mode at all (miniz can't write one; the library doesn't need one).
