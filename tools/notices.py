@@ -517,11 +517,26 @@ def cmd_package(path):
     base = os.path.basename(path)
     if os.path.isdir(path):
         r = check_dir(path, [NAME])
-    elif base.endswith('.zip'):  # (Windows: one top folder, "LAS Recomp/")
+    elif base.endswith('.zip'):
         with zipfile.ZipFile(path) as z:
-            names = [n for n in z.namelist() if n.count('/') == 1 and n.endswith('/' + NAME)]
-            r = f'no <top folder>/{NAME}' if not names else (
-                names if all(z.read(n) == expected() for n in names) else f'{names[0]} differs')
+            if 'FASTFusion/FAST Fusion.exe' in z.namelist():
+                # Fusion keeps the notices with its host and libraries.
+                name = 'FASTFusion/FAST Fusion/' + NAME
+                r = ([name] if z.read(name) == expected() else f'{name} differs') if name in z.namelist() else f'no {name}'
+            else:
+                names = [n for n in z.namelist() if n.count('/') == 1 and n.endswith('/' + NAME)]
+                r = f'no <top folder>/{NAME}' if not names else (
+                    names if all(z.read(n) == expected() for n in names) else f'{names[0]} differs')
+    elif base.endswith('.tar.gz'):
+        import tarfile
+        name = 'FAST-Fusion/' + NAME
+        with tarfile.open(path, 'r:gz') as archive:
+            entries = [m for m in archive if m.name == name and m.isfile()]
+            if len(entries) != 1:
+                r = f'expected one {name}'
+            else:
+                with archive.extractfile(entries[0]) as fp:
+                    r = [name] if fp.read() == expected() else f'{name} differs'
     elif base.endswith('.apk'):
         with zipfile.ZipFile(path) as z:
             r = ([NAME] if z.read(NAME) == expected() else f'{NAME} differs') if NAME in z.namelist() \
@@ -543,7 +558,7 @@ def cmd_package(path):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
-        sys.exit(f'notices: {path}: not a .zip, .dmg, .AppImage, .apk or folder')
+        sys.exit(f'notices: {path}: not a .zip, .tar.gz, .dmg, .AppImage, .apk or folder')
     if isinstance(r, str):
         sys.exit(f'notices: {path}: {r}')
     print(f'notices: {path}: {", ".join(r)} ok')
