@@ -1,0 +1,15 @@
+#!/bin/sh
+# Locate our files from AppRun itself. RecompLauncher runs the extracted tree.
+set -eu
+APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export APPDIR
+if [ -n "${RECOMPLAUNCHER_DATA:-}" ]; then
+    export LARECOMP_DATA_ROOT="$RECOMPLAUNCHER_DATA"
+elif [ -z "${LARECOMP_DATA_ROOT:-}" ]; then
+    export LARECOMP_DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/fastfusion-recomp"
+fi
+mkdir -p "$LARECOMP_DATA_ROOT"
+if [ "${1:-}" = "--deck" ]; then export SteamDeck=1; fi
+cd "$LARECOMP_DATA_ROOT"
+# The graphical launcher owns setup and Play. Never forward direct-play flags.
+exec "$APPDIR/usr/lib/FAST-Fusion/lasrecomp"
