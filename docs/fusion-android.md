@@ -4,7 +4,7 @@
 
 Race with touch controls, gyro steering or a controller. This experimental ARM64 release needs Android 11 or newer, Vulkan 1.3 and a mid- to high-end phone. Tested on Snapdragon 8 Elite.
 
-[**Install the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-v0.2.1-Android-arm64.apk) · [**Get the Windows pack builder**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-Android-Pack-Builder.zip)
+**Android downloads are paused while we test a startup fix.**
 
 ## What's new on mobile
 
@@ -19,17 +19,6 @@ Race with touch controls, gyro steering or a controller. This experimental ARM64
 | ![Display settings](fusion/android/settings.jpg) | ![Quality sample](fusion/android/quality.jpg) |
 
 On the 2688 × 1216 test phone, the launcher estimated a 1176 × 532 base 3D view. The overlay showed 2016 × 912 at 30 FPS in this sample. Performance varies by track, driver and temperature.
-
-## From Windows to your phone
-
-Get the Android APK and the Windows pack builder ZIP from the same Android preview. The older Windows 0.2.0 download lacks Android export.
-
-1. **Windows PC** - Extract the ZIP into a new folder. Open FAST Fusion.exe and select your own FAST Fusion 1.4 game files. Wait for verification.
-2. **Play > Build for Android** - Choose Build game pack and leave the launcher open. When it says Ready to copy, choose Open folder.
-3. **Copy one file** - Send Downloads/FAST Fusion-Android.fastpack to your phone with USB or LocalSend. Keep the file intact and private. Allow 9 GB free before transfer.
-4. **Phone** - Install the matching APK, open it and tap Select game pack. Pick the .fastpack file. Wait for Game files ready, then tap Play. Start with Balanced.
-
-Both downloads require your own FAST Fusion 1.4 files. Keep your game pack private.
 
 ## Android gameplay gallery
 
