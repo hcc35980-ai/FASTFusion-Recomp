@@ -6,7 +6,7 @@
 
 <p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows · Stable</b></a> &nbsp; · &nbsp; <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux AppImage · Preview</b></a> &nbsp; · &nbsp; <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> &nbsp; · &nbsp; <a href="#quick-start-on-windows">Setup</a></p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows (stable)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux AppImage (preview)</b></a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp#quick-start-on-windows">Setup</a></p>
 
 ## PC features
 
