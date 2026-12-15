@@ -17842,8 +17842,8 @@ obstacle to adoption, that text has been removed.
 
 
 ================================================================================
-hactool 1.4.0 (SciresM) - unpacks an .nsp with the player's own keys; shipped as a separate program (Windows)
-License: ISC; bundles mbed TLS (Apache 2.0)
+hactool 1.4.0 (SciresM) - standalone tool shipped on Windows
+License: ISC, with mbed TLS (Apache 2.0)
 Source: https://github.com/SciresM/hactool/tree/1.4.0
 ================================================================================
 

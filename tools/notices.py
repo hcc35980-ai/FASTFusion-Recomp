@@ -440,6 +440,16 @@ def notices_text():
         with open(license_file(c), encoding='utf-8') as f:
             body = f.read()
         out.append(f'\n\n{RULE}\n{body}')
+    # Fusion ships an extra standalone Windows tool with its own checked-in
+    # license bundle. Keep that supplement through every notices rebuild.
+    with open(os.path.join(LICENSES, 'hactool.txt'), encoding='utf-8') as f:
+        extra = f.read()
+    if 'ISC License' not in extra or 'mbed TLS' not in extra or 'Apache License' not in extra:
+        raise ValueError('incomplete hactool notice')
+    out.append("\n\n" + "=" * 80 + "\n"
+               "hactool 1.4.0 (SciresM) - standalone tool shipped on Windows\n"
+               "License: ISC, with mbed TLS (Apache 2.0)\n"
+               "Source: https://github.com/SciresM/hactool/tree/1.4.0\n" + "=" * 80 + "\n\n" + extra)
     return ''.join(out)
 
 
@@ -451,7 +461,7 @@ def cmd_build():
 
 def cmd_check():
     bad = []
-    ids = {c['id'] for c in COMPONENTS}
+    ids = {c['id'] for c in COMPONENTS} | {'hactool'}
     for c in COMPONENTS:
         p = license_file(c)
         if not os.path.exists(p):
