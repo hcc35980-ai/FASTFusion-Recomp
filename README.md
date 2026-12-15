@@ -1,124 +1,74 @@
-<p align="center">
-  <img src="docs/fusion/icon.png" width="128" alt="FAST Fusion Recomp icon">
-</p>
+<h1 align="center"><img src="docs/fusion/icon.png" width="36" alt=""> FAST Fusion Recomp</h1>
 
-<h1 align="center">FAST Fusion Recomp</h1>
+<p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows or try the experimental Linux build.</p>
 
-<p align="center">
-  <b>FAST Fusion for Windows, with an experimental native Linux build.</b><br>
-  A static recompilation. Bring your own copy of FAST Fusion 1.4.
-</p>
+![Ultrawide race at 3440 × 1440 with the 120 FPS counter, centered HUD and AUTO indicator](docs/fusion/images/v020-ultrawide.jpg)
 
-<p align="center">
-  <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Download for Windows</b></a> · <a href="docs/fusion-linux.md">Linux preview and Steam Deck setup</a>
-</p>
+<p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center">
-  <a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-</p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows · Stable</b></a> &nbsp; · &nbsp; <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux AppImage · Preview</b></a> &nbsp; · &nbsp; <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> &nbsp; · &nbsp; <a href="#quick-start-on-windows">Setup</a></p>
 
-![Racing through the canyon in FAST Fusion Recomp](docs/fusion/images/race-canyon-3.jpg)
+## PC features
+
+| 4K output and ultrawide support | 120 FPS with Display refresh |
+|:---:|:---:|
+| ![3840 × 2160 race with the performance overlay in the upper right](docs/fusion/images/v020-4k.jpg) | ![In-game Display menu with Frame rate set to Display refresh](docs/fusion/images/v020-overlay.png) |
+| This capture is **3840 × 2160**. The **3440 × 1440** view above shows how **Fill screen** widens the track view while keeping the HUD centered. | Press **F1** or **Esc** in a race and select **Display → Frame rate → Display refresh**. The ultrawide test reached 120 FPS with generated frames. Race timing targets 60 updates per second. |
+
+| AMD FSR 4 and FSR 3.1 | Auto accelerate and custom controls |
+|:---:|:---:|
+| ![Windows Display settings with Get FSR 4, internal resolution and effects](docs/fusion/images/v020-display.png) | ![Controller diagram, Auto accelerate and keyboard bindings](docs/fusion/images/v020-controls.png) |
+| On Windows, **Get FSR 4** downloads verified AMD files after you accept the licence. Use FSR 4 on Radeon RX 9000 cards or FSR 3.1 on other supported GPUs. | In **Controls**, choose **Semi** and hold **K** or **A** for three seconds, or choose **Full** for automatic throttle. You steer. Remap buttons and adjust rumble here too. |
+
+| Shader cache and preloading | Native Linux and Steam Deck preview |
+|:---:|:---:|
+| ![General settings with Preload shaders and cache controls](docs/fusion/images/v020-general.png) | ![FAST Fusion launcher at 1280 × 800 showing Play, Settings and Quit](docs/fusion/images/v020-linux.png) |
+| **Preload shaders** moves work to startup to reduce hitches during a race. The Vulkan renderer also reuses shader IDs to save CPU time. | The **AppImage** opens this launcher first. Choose your game folder, review settings and press **Play**. New Steam Deck profiles default to Performance. |
+
+| Alpine Trust terrain | Start countdown |
+|:---:|:---:|
+| ![Snowy hills supporting the trees beside the track on Alpine Trust](docs/fusion/images/v020-alpine.jpg) | ![Full circular countdown around the number two above the starting grid](docs/fusion/images/v020-countdown.jpg) |
+| The renderer now draws the missing slopes under trees and rocks. The update also reduces the moving shadow grid on Guriin Paaku. | The countdown now fits inside the overhead sign. The ring stays visible around all three numbers. |
+
+## Notice
 
 > [!IMPORTANT]
-> **Unofficial fan project.** Not affiliated with Shin'en Multimedia or Nintendo. **No game files and no game code
-> are included**, in this repository or in the downloads. You need your own legally obtained copy of FAST Fusion
-> with its 1.4 update. See [NOTICE.md](NOTICE.md).
-
-## What's new in v0.2.0
-
-- **High-refresh displays.** Open **Settings > Display > Frame rate** or press **F1** or **Esc** in a race. Choose **Display refresh** to generate extra frames above 60 Hz, or set a cap of 30, 40, 45, 50 or 60 FPS. The simulation targets 60 updates per second. Generated frames can show artifacts, and very slow hardware can still fall behind.
-- **Track fixes.** Restored missing slopes under the trees on Alpine Trust, reduced the moving shadow grid on Guriin Paaku and fitted the 3, 2, 1 countdown inside the start sign.
-- **Matching settings.** Both menus group picture settings, effects and controls under the same names. Adjust motion blur, vignette and chromatic aberration independently. A graphics mode change applies the next time you select Play in the launcher.
-- **Linux preview.** Try the [native x86-64 build](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.1) with your own extracted 1.4 folder. The [Steam Deck guide](docs/fusion-linux.md) covers Desktop Mode setup. Testing on a physical Deck is still needed.
-
-All 15 Time Attack tracks reached the finish during Windows development testing on a Radeon RX 9070 XT. Championship with opponents also reached the standings on Tempesta on that PC.
-
-> [!WARNING]
-> **Tempesta on NVIDIA.** Some players report collisions at the start of races with opponents. [Issue #17](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17) remains open. If it happens, please include the game mode, ship, graphics settings, driver version and a log captured just after the problem. Remove private paths before posting.
->
-> **Other known issues.** We saw [one intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23) during testing. A standings transition can miss some effects. We are also investigating [brightness on SDR displays](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [first-time setup through Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16).
+> **Unofficial fan project.** You need a legally obtained copy of FAST Fusion with update **1.4**. No game files or game code are included. This project is independent of Shin'en Multimedia and Nintendo. See [NOTICE.md](NOTICE.md).
 
 > [!NOTE]
-> This project builds on [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai. Both projects use AI-assisted development.
+> This fork builds on [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai. Both projects rely extensively on AI-assisted development and human testing.
 
-## Key features
+## Latest releases
 
-**Picture**
-- **Graphics modes.** In the launcher, Quality balances detail and speed, Pure prioritizes detail and Performance reduces GPU load.
-- **AMD FSR 4 on Windows.** SETTINGS > DISPLAY > **Get FSR 4** shows AMD's licence; accept it and the program
-  downloads AMD's signed FSR files, checks them and uses them from the next race. **FSR 4** runs on Radeon RX 9000
-  cards, **FSR 3.1** on every other graphics card (NVIDIA and Intel too). It replaces the Switch 2's DLSS with the
-  same inputs the game made for it: a steady, sharp image without shimmer.
-- **Up to 4K, never above it.** The 3D image follows the resolution you choose. Choose 2x on a 1440p monitor for a
-  supersampled 4K image.
-- **Ultrawide screens (21:9, 32:9).** On a screen wider than 16:9 the race fills the whole width with a wider view,
-  and the HUD and menus keep their normal shape in the middle. Choose **Settings > Display > Aspect ratio** for
-  Fill screen (default) or Original 16:9.
-- **Frame rate** is in Display on the launcher and in the in-game settings. Choose 30, 40, 45, 50 or 60 FPS. Display refresh generates extra images on faster screens when the GPU has time. Fusion targets 60 updates a second. Ultra Quality normally draws every other update.
-- **Colour profiles** (Default, Vivid, Racing, Realistic, Cinematic) with brightness, gamma and saturation sliders,
-  SMAA anti-aliasing, motion blur on or off, and a performance overlay.
+- **[Windows v0.2.0 · Stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0)** adds high-refresh output, matching settings in the launcher and in races, independent effects controls and the rendering fixes above.
+- **[Linux AppImage · Preview 2](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.2)** opens the native launcher on Linux x86-64. See [Linux and Steam Deck setup](docs/fusion-linux.md) or get the [portable tar archive](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.1).
 
-**Playing**
-- **Xbox, PlayStation and Switch controllers** with rumble, plus keyboard controls; every key and button can be
-  changed, with a picture of your controller showing what each button does.
-- **Auto accelerate** under Controls. Semi holds the throttle after three seconds. Full accelerates throughout the race. You still steer.
-- **Unlock everything** and **Add 1 million coins** buttons (SETTINGS > GENERAL), for when you just want to race.
-- **An in-game menu** (F1 or Esc) for settings while you play.
+**Test results.** All 15 Time Attack courses reached the finish using the test driver during Windows development on a Radeon RX 9070 XT. Tempesta also reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
 
-**Setup and updates**
-- **One program:** a title screen with PLAY, SETTINGS and QUIT that also sets the game up the first time.
-- **Self-repairing game files.** If unpacking was interrupted, files went missing, or an update changed how the
-  game is unpacked, the program notices and unpacks your `.nup` again by itself.
-- **Built-in updater**, and support for [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp).
-- **Plain-language crash screen** that says what went wrong (missing files, out of graphics memory, ...).
-- **Portable Windows build.** Standalone settings and saves stay beside the program.
+> [!WARNING]
+> **Known issues** include [Tempesta collisions on NVIDIA](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17), [an intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23), [SDR brightness](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [setup under Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16). Some effects can be missing during the transition to the standings. [Report a problem](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues) with your GPU, driver, mode and a log from the affected run. Remove personal paths before posting.
 
-## Settings in v0.2.0
+## More PC options
 
-Open settings in a race with **F1** or **Esc**. On a controller, press **View + Menu** or **Minus + Plus** together.
-
-| In-game display settings | PC graphics settings |
-|:---:|:---:|
-| ![In-game display settings](docs/fusion/images/v020-overlay.png) | ![PC graphics settings](docs/fusion/images/v020-display.png) |
-| Press **F1** or **Esc** during a race. Choose **Display refresh** for generated frames above 60 Hz. | Set a frame cap, pick an aspect ratio and adjust motion blur, vignette and colour. |
-
-| Controller and keyboard | Audio and shader cache |
-|:---:|:---:|
-| ![Controller and keyboard](docs/fusion/images/v020-controls.png) | ![Audio and shader cache](docs/fusion/images/v020-general.png) |
-| Remap buttons, adjust vibration or turn on auto acceleration. You still steer. | Adjust audio, open the data folder and manage shader preloading. |
-
-## On the track
-
-| Choose a Time Attack track | Choose your machine |
-|:---:|:---:|
-| ![Choose a Time Attack track](docs/fusion/images/track-select.jpg) | ![Choose your machine](docs/fusion/images/machines.jpg) |
-| Pick from 15 courses and compare your best time with the track record. | Compare top speed, boost and acceleration before you race. |
-
-| Tunnel starting grid | Forest starting grid |
-|:---:|:---:|
-| ![Tunnel starting grid](docs/fusion/images/start-tunnel.jpg) | ![Forest starting grid](docs/fusion/images/start-forest.jpg) |
-| Check your lap and race clock in the upper left. | Use the course map in the lower right to plan the next turn. |
-
-| Canyon boost pads | High-speed banking |
-|:---:|:---:|
-| ![Canyon boost pads](docs/fusion/images/race-canyon-1.jpg) | ![High-speed banking](docs/fusion/images/race-canyon-4.jpg) |
-| Press **L** on the keyboard to switch phase and match the blue pad. | Lean through tight bends with **1** and **3** on the keyboard. |
-
-[More racing screenshots](docs/fusion/gallery.md) · [Windows setup](#quick-start-on-windows) · [Linux and Steam Deck setup](docs/fusion-linux.md)
+- **Display** offers Quality, Pure and Performance presets, internal resolution, SMAA and a performance overlay. Choose **Fill screen** or keep **Original 16:9** with side bars on a wider display.
+- **Frame rate** defaults to 60 FPS. Choose 30, 40, 45 or 50 FPS to reduce load. Display refresh can introduce artifacts and requires GPU headroom. Switch back to 60 FPS if motion looks wrong.
+- **Colour and effects** include Default, Vivid, Racing, Realistic and Cinematic profiles, brightness, gamma and saturation. Toggle motion blur, vignette and chromatic aberration separately.
+- **In-game settings** open with **F1**, **Esc**, **View + Menu** or **Minus + Plus**. The launcher and overlay share the same setting names. Graphics mode changes apply the next time you select **Play**.
+- **Controllers** include Xbox, PlayStation and Switch pads with two-motor rumble. Keyboard and controller bindings are configurable.
+- **Game** offers **Unlock everything** and a **Coins** button that adds one million coins to your save. Back up your save first.
+- **Windows setup** can unpack your original game file again if an extraction was interrupted. Standalone saves and settings stay beside the program. The launcher explains common startup failures and offers updates.
 
 ## Quick start on Windows
 
-For the native Linux preview, follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
+Using Linux? [Download the experimental AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage) and follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
 
 1. **Download** `FASTFusion-v<version>-Windows-x64.zip` from the
    [Releases page](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest) and unpack it anywhere.
    No installer, no administrator rights.
-2. **Start `FAST Fusion.exe`.** It is the only program: title screen, setup and game.
-3. **Select game file:** your own FAST Fusion with its 1.4 update as a decrypted `.nup` (one that holds the base game and the update works), or **Select folder** for a folder that
-   already holds the extracted game (`exefs` and `romfs`). No keys are needed.
-4. **The second step runs by itself.** It unpacks the game and rebuilds its program for your PC, with a progress
-   bar. It takes a few minutes, only once.
-5. **Press PLAY.** For the best picture, open SETTINGS > DISPLAY and press **Get FSR 4** once.
+2. **Start `FAST Fusion.exe`.** The launcher handles setup, settings and Play.
+3. Choose **Select game file** for your decrypted `.nup` with the 1.4 update, or **Select folder** for an extracted copy containing `exefs` and `romfs`.
+4. **Wait for the first build.** The launcher prepares your files and compiles the game locally. This can take several minutes and may repeat after an update.
+5. Open **Settings** to choose display and controller options, then select **Play**.
 
 `"FAST Fusion.exe" --direct` skips the title screen and starts the game with your saved settings.
 
@@ -136,8 +86,8 @@ Under RecompLauncher the updater is off, because RecompLauncher installs the rel
 | CPU | x86-64 with AVX2 and FMA (Intel 4th gen or newer, AMD Ryzen) |
 | GPU | Vulkan 1.3 with a current driver. A discrete card is recommended |
 | RAM | 8 GB |
-| Disk | About 5 GB: the release, the unpacked game and the built game code |
-| Game | Your own copy of FAST Fusion with its 1.4 update (title ID `040041E0212AE000`), as a decrypted `.nup` |
+| Disk | About 5 GB for the release, extracted files and local build |
+| Game | Your own copy of FAST Fusion with its 1.4 update (title ID `040041E0212AE000`), as a decrypted `.nup` or extracted folder |
 
 How to dump your own game from your own console is covered by the Switch homebrew community's guides. This project
 cannot help you get the game any other way.
@@ -154,7 +104,7 @@ cannot help you get the game any other way.
 | Switch phase | X | L |
 | Change view | D-pad up | Up arrow |
 | Pause | Plus | Enter |
-| In-game menu | Minus + Plus | F1 or Esc |
+| In-game menu | View + Menu or Minus + Plus | F1 or Esc |
 
 Every key and button can be changed under SETTINGS > CONTROLS.
 
@@ -168,12 +118,12 @@ Every key and button can be changed under SETTINGS > CONTROLS.
 | Saves | Work |
 | AMD FSR 4 / FSR 3.1 | Optional Windows download |
 | Rumble | Works as ordinary two-motor rumble |
-| Ultrawide (21:9 and wider) | Works: wider view, HUD kept 16:9 (32:9 not tested yet) |
+| Ultrawide (21:9 and wider) | Tested at 3440 × 1440 with the HUD centered. 32:9 remains unverified. |
 | Crash effects (fire and smoke) | Work |
 | Super Hero Mode, Jukebox | Not fully tested |
 | Split screen | Not tested yet |
 | **Online play** | **Not available.** The menu shows a notice |
-| NVIDIA DLSS | Not planned for now: FSR covers every graphics card |
+| NVIDIA DLSS | Unavailable |
 | Linux x86-64 | [Experimental native build and setup](docs/fusion-linux.md) |
 | Steam Deck | Experimental Linux profile. Hardware testing pending. |
 | macOS, Android | Not built or tested for this fork |
@@ -182,9 +132,13 @@ Only the game with its 1.4 update is supported (main program build ID `E76E60EF.
 
 ## RecompLauncher
 
+<a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 The Windows release carries a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp) can install the game,
 ask for your `.nup`, run the one-time setup and show frame rate, graphics, effects, auto accelerate and other settings. Under RecompLauncher all data goes to its
 `recompdata` folder.
+
+The Linux AppImage includes a separate manifest. RecompLauncher extracts the AppImage and runs `AppRun`, which opens the FAST Fusion launcher for setup and play. Your standalone profile stays separate.
 
 For Windows reports, attach the latest `log.txt` from the launcher data folder or the standalone `FAST Fusion` folder. Remove private paths first. Please leave out game files and generated code.
 
@@ -198,15 +152,80 @@ It prints `progress <0..1> <text>` lines and exits with 0 when the game is ready
 
 ## Building from source
 
-The build is LAS Recomp's, in an MSYS2 UCRT64 shell on Windows. In short:
+See the [native Linux build and AppImage instructions](docs/fusion-linux.md) for Linux. On Windows, use an MSYS2 UCRT64 shell and the LAS Recomp build tools.
 
 1. `powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1` (MSYS2 with clang, SDL3, FFmpeg, Vulkan, shaderc)
 2. `make -j` builds `build/lasrecomp.exe`
-3. For a release: `make deps-windows` (LGPL FFmpeg), the code generator helper (PyInstaller with Python 3.12 on
+3. To package a release, run `make deps-windows` (LGPL FFmpeg), the code generator helper (PyInstaller with Python 3.12 on
    `tools/lasgen.spec`), `tools/fetch_zig.sh`, then `tools/release_fast.sh <version>`
 
 `tools/release_fast.sh` checks that the result holds no game code, no GPL codec libraries and no path of the build
 machine. More detail is in [docs/BUILD-windows.md](docs/BUILD-windows.md) and in LAS Recomp's README.
+
+## More screenshots
+
+<details>
+<summary>View the original gallery and earlier Windows launcher</summary>
+
+| Auto accelerate indicator | Performance overlay off |
+|:---:|:---:|
+| ![The canyon at 500 mph](docs/fusion/images/race-canyon-2.jpg) | ![Racing through the canyon in FAST Fusion Recomp](docs/fusion/images/race-canyon-3.jpg) |
+
+| Race HUD in a tunnel | Race HUD in daylight |
+|:---:|:---:|
+| ![Start of a race in the industrial tunnel](docs/fusion/images/start-tunnel.jpg) | ![Start of a race in the forest](docs/fusion/images/start-forest.jpg) |
+
+| Track textures | Distant terrain |
+|:---:|:---:|
+| ![Boost pads in the canyon](docs/fusion/images/race-canyon-1.jpg) | ![A banked turn over the canyon](docs/fusion/images/race-canyon-4.jpg) |
+
+| Motion blur | Reflections |
+|:---:|:---:|
+| ![Speed lines in the tunnel](docs/fusion/images/race-tunnel-1.jpg) | ![An orb ahead in the tunnel](docs/fusion/images/race-tunnel-2.jpg) |
+
+| Emissive lighting | Daylight shadows |
+|:---:|:---:|
+| ![Phase gates in the tunnel](docs/fusion/images/race-tunnel-3.jpg) | ![Blue boost pad in the forest](docs/fusion/images/race-forest-1.jpg) |
+
+| Foliage detail | Road markings at speed |
+|:---:|:---:|
+| ![Full speed through the forest](docs/fusion/images/race-forest-2.jpg) | ![Boost arrows in the forest](docs/fusion/images/race-forest-3.jpg) |
+
+| Tree cover | Smoke particles |
+|:---:|:---:|
+| ![Forest straight](docs/fusion/images/race-forest-4.jpg) | ![Impact with smoke and sparks](docs/fusion/images/crash-smoke.jpg) |
+
+| Fire effects | Impact effects |
+|:---:|:---:|
+| ![Impact with fire trail](docs/fusion/images/crash-fire.jpg) | ![Crash in the forest](docs/fusion/images/crash-forest.jpg) |
+
+| Game menus | In-game graphics modes |
+|:---:|:---:|
+| ![Main menu](docs/fusion/images/main-menu.jpg) | ![The game's own Options with Graphics set to Quality](docs/fusion/images/options-graphics.jpg) |
+
+| Time Attack selection | Vehicle selection |
+|:---:|:---:|
+| ![Track select](docs/fusion/images/track-select.jpg) | ![Machine select](docs/fusion/images/machines.jpg) |
+
+### Earlier Windows launcher
+
+These screenshots show the earlier layout. Use the **PC features** section above for the current settings.
+
+| Windows title screen | Game setup |
+|:---:|:---:|
+| ![Title screen](docs/fusion/images/launcher-title.png) | ![Game (game files, this PC, how to play)](docs/fusion/images/launcher-game.png) |
+
+| Display settings | AMD licence prompt |
+|:---:|:---:|
+| ![Display (resolution, FSR 4, colour)](docs/fusion/images/launcher-display.png) | ![The AMD FSR 4 licence box](docs/fusion/images/launcher-fsr_licence.png) |
+
+| Controller mapping | General settings |
+|:---:|:---:|
+| ![Controls (controller picture and button map)](docs/fusion/images/launcher-controls.png) | ![General (sound, folders, cache, game progress)](docs/fusion/images/launcher-general.png) |
+
+</details>
+
+[Open the full gallery on its own page](docs/fusion/gallery.md)
 
 ## Credits
 
@@ -215,11 +234,9 @@ machine. More detail is in [docs/BUILD-windows.md](docs/BUILD-windows.md) and in
   from it. This project would not exist without it. Its README, with the full list of contributors and libraries, is
   kept at [docs/LAS-RECOMP-README.md](docs/LAS-RECOMP-README.md).
 - **[Shin'en Multimedia](https://www.shinen.com)** made FAST Fusion. If you enjoy it, buy their games.
-- **[AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)**: FSR 4 and FSR 3.1, downloaded
-  from AMD by the player after accepting AMD's licence (never bundled); its API headers are MIT.
+- **[AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)** provides FSR 4 and FSR 3.1. The player downloads them from AMD after accepting AMD's licence. The API headers use the MIT licence.
 - **[Mesa](https://mesa3d.org)'s NAK compiler**, whose encoder documents the instruction set of the Switch 2's GPU.
-- **[Zig](https://ziglang.org)** compiles the game code on your PC (MIT; LLVM, Clang and LLD under Apache 2.0 with
-  LLVM exceptions).
+- **[Zig](https://ziglang.org)** compiles the game code on your PC under the MIT licence. LLVM, Clang and LLD use Apache 2.0 with LLVM exceptions.
 - **[SDL 3](https://libsdl.org)**, **[FFmpeg](https://ffmpeg.org)** (LGPL build), **[Dear ImGui](https://github.com/ocornut/imgui)**,
   **[Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator)**,
   **[SMAA](https://github.com/iryoku/smaa)**, **[AMD FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR)**,
@@ -238,4 +255,4 @@ You must provide your own legally obtained copy of the game. Do not share the ga
 ## License
 
 This project's own code is under the [MIT License](LICENSE), as LAS Recomp's is. Third-party components keep their
-own licences: see [NOTICE.md](NOTICE.md) and `THIRD-PARTY-NOTICES.txt`.
+own licences. See [NOTICE.md](NOTICE.md) and `THIRD-PARTY-NOTICES.txt`.
