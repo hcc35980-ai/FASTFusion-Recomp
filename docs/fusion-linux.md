@@ -1,8 +1,10 @@
 # FAST Fusion on Linux and Steam Deck
 
-This x86-64 build uses native SDL3 and Vulkan. It requires AVX2, glibc 2.38 or newer, libstdc++ providing GLIBCXX_3.4.32 or newer, and a Vulkan 1.3 driver. The archive contains the host and local compiler. You supply your own extracted FAST Fusion 1.4 folder.
+This x86-64 build uses native SDL3 and Vulkan. It requires AVX2, glibc 2.38 or newer, libstdc++ providing GLIBCXX_3.4.32 or newer, and a Vulkan 1.3 driver. The AppImage contains the host and local compiler. You supply your own extracted FAST Fusion 1.4 folder.
 
-## AppImage setup
+## AppImage setup for SteamOS, CachyOS and desktop Linux
+
+Use the **.AppImage** under Preview 2 assets. The source ZIP contains code for developers. The older tar package belongs to Preview 1. SteamOS and CachyOS are targets for testing. Neither has been verified on physical hardware.
 
 1. Download the [Linux x86-64 AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage). In Properties, allow the file to run as a program.
 2. Open it in Desktop Mode. FAST Fusion's own launcher handles folder selection and settings. Select your extracted 1.4 folder, let the first build finish and choose Play. Keep that folder writable and in place.
@@ -10,7 +12,7 @@ This x86-64 build uses native SDL3 and Vulkan. It requires AVX2, glibc 2.38 or n
 
 If your distribution cannot mount AppImages, run `./FASTFusion-v0.2.0-Linux-x86_64.AppImage --appimage-extract-and-run`. RecompLauncher extracts AppImages and starts AppRun. The embedded manifest leaves setup to FAST Fusion and keeps managed saves, settings and logs under RecompLauncher's data folder. Standalone profiles stay separate.
 
-## Alternative tar archive
+## Legacy tar archive (Preview 1 only)
 
 1. Extract the archive on a Linux filesystem that permits executable files and file locks. Keep the entire FAST-Fusion folder together. Allow several GB of free space for the first build.
 2. On Steam Deck, switch to Desktop Mode and start `Play-Deck.sh`. On other Linux systems, start `Play-Fusion.sh`. If necessary, enable the executable permission in Properties. Select the folder containing both `exefs` and `romfs`. Leave the window open while the one-time build completes.

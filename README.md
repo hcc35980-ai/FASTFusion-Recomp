@@ -6,7 +6,7 @@
 
 <p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows (stable)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux AppImage (preview)</b></a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp#quick-start-on-windows">Setup</a></p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows (stable)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux .AppImage (preview)</b></a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp#quick-start-on-windows">Setup</a></p>
 
 ## PC features
 
@@ -41,7 +41,7 @@
 ## Latest releases
 
 - **[Windows v0.2.0 · Stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0)** adds high-refresh output, matching menus and individual effects controls. It restores terrain on Alpine Trust, reduces moving shadows on Guriin Paaku and keeps the full countdown ring in view.
-- **[Linux AppImage · Preview 2](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.2)** opens the native launcher on Linux x86-64. See [Linux and Steam Deck setup](docs/fusion-linux.md) or get the [portable tar archive](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.1).
+- **[Linux AppImage · Preview 2](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.2)** opens the native launcher on Linux x86-64. For SteamOS and CachyOS, download the single .AppImage and enable execution in its properties. Both systems still need hardware testing. See [Linux and Steam Deck setup](docs/fusion-linux.md).
 
 **Test results.** Windows testing used a Radeon RX 9070 XT. Tempesta reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
 
