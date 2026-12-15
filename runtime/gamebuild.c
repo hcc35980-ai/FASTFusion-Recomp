@@ -20,9 +20,7 @@
 #include "paths.h"
 #include "platform.h"
 #include "rt.h"
-#if LARECOMP_IOSEXPORT
-#include "zipfile.h"
-#endif
+#include "zipfile.h"  // (the iOS export, and FAST's builder.zip: builder_unpack)
 
 // From the Makefile: the flags the game code is compiled and linked with (as `make` builds it in a source checkout)
 #ifndef GAMELIB_CFLAGS
@@ -44,6 +42,21 @@
 #define GAMELIB_IOS_ID "dev-ios"
 #endif
 #define GAMELIB_IOS_NAME "lasgame-ios.dylib"
+
+// FAST: the Android build (GAMEBUILD_ANDROID, any desktop): the library the app would build on the phone, from the same
+// generated C (AArch64 inline asm, the moving window) with the app's flags and id (android/app/src/main/cpp/
+// CMakeLists.txt GAMELIB_CFLAGS / GAMELIB_ID; the Makefile's GAMELIB_ANDROID_*, kept in step with it). The bundled zig
+// compiles for aarch64-linux-musl and links -nostdlib with libmain.so as its DT_NEEDED (a stub here; on the phone the
+// app's own, which brings the runtime's functions and Android's libc).
+#ifndef GAMELIB_ANDROID_CFLAGS
+#define GAMELIB_ANDROID_CFLAGS "-O1 -g0 -fno-strict-aliasing -Wno-return-type -Wno-unused-label -fvisibility=hidden -mllvm -disable-licm-promotion -fPIC -DLARECOMP_DYN_BASE -mllvm -dag-maps-huge-region=500 -fno-sanitize=undefined -fno-stack-protector"
+#endif
+#ifndef GAMELIB_ANDROID_ID
+#define GAMELIB_ANDROID_ID "dev-android"
+#endif
+#define GAMELIB_ANDROID_SHARED "-shared -nostdlib -Wl,-z,max-page-size=16384"  // (the CMakeLists' GAMELIB_SHARED)
+#define GAMELIB_ANDROID_NAME "lasgame.so"
+#define ZIG_ANDROID_TARGET "aarch64-linux-musl"
 #ifndef IOS_MIN  // (the Makefile's, the one source: the app's MinimumOSVersion, the deps' target, this build's)
 #define IOS_MIN "16.4"
 #endif
@@ -156,6 +169,7 @@ typedef struct {
     // LARECOMP_IOS_LD=<path>, e.g. Apple's ld) and the libSystem stub it needs (libSystem.B.tbd)
     bool ios, lld;
     char zig_libc[1100], ld[1100], tbd[1100];
+    bool android;  // GAMEBUILD_ANDROID: this machine's zig, for the phone
 } Tools;
 
 static bool file_exists(const char *p) {
@@ -307,7 +321,12 @@ static bool find_tools(Tools *t) {
                rt_resource(NULL, "tools/gen.py", t->gen_script, sizeof t->gen_script)))
         return false;
     e = getenv("LARECOMP_CC");
-    if (e && *e) snprintf(t->cc, sizeof t->cc, "%s", e);
+    if (e && *e) {
+        snprintf(t->cc, sizeof t->cc, "%s", e);
+        const char *base = strrchr(e, '/'), *bs = strrchr(e, '\\');  // (a zig given here is still zig: `zig cc`)
+        if (bs > base) base = bs;
+        t->zig = !strncmp(base ? base + 1 : e, "zig", 3);
+    }
     else if (rt_resource("zig" SEP "zig" PLAT_EXE_SUFFIX, NULL, t->cc, sizeof t->cc)) t->zig = true;
 #ifndef _WIN32
     else if (rt_dev_mode() && file_exists("/usr/bin/clang")) snprintf(t->cc, sizeof t->cc, "/usr/bin/clang");
@@ -539,6 +558,7 @@ static void compiler(Args *a, const Tools *t) {
     add(a, t->cc);
     if (t->zig) add(a, "cc");
     if (t->ios) { add(a, "-target"), add(a, "aarch64-ios." IOS_MIN); add(a, "-isystem"), add(a, t->zig_libc); }
+    else if (t->android) add(a, "-target"), add(a, ZIG_ANDROID_TARGET);
     else if (t->zig && ZIG_TARGET[0]) add(a, "-target"), add(a, ZIG_TARGET);
 }
 
@@ -715,7 +735,7 @@ static void add_unit(Units *us, const char *src, const char *work, const char *s
 // names (x86_64_v3) and takes "-<feature>" off the end, so x86-64-v3 would be CPU "x86": the same CPU as -mcpu there.
 static void add_cflags(Args *a, const Tools *t) {
     char buf[1024];
-    snprintf(buf, sizeof buf, "%s", t->ios ? GAMELIB_IOS_CFLAGS : GAMELIB_CFLAGS);
+    snprintf(buf, sizeof buf, "%s", t->ios ? GAMELIB_IOS_CFLAGS : t->android ? GAMELIB_ANDROID_CFLAGS : GAMELIB_CFLAGS);
     for (char *f = strtok(buf, " "); f; f = strtok(NULL, " ")) {
         if (t->zig && !strncmp(f, "-march=", 7)) {
             char cpu[128];
@@ -749,6 +769,33 @@ static PlatProc start_compile(const Tools *t, const Unit *u) {
     return p;
 }
 
+// GAMEBUILD_ANDROID: an empty libmain.so for the link (work/libmain.so), so the library names the app's libmain.so as
+// its DT_NEEDED - Android's linker then resolves the runtime's functions and libc through it, as for the library the app
+// builds on the phone against the real one. Everything else stays undefined until it's loaded there.
+static bool android_libmain_stub(const Tools *t, const char *work, char *out, size_t n) {
+    char src[1100], log[1100];
+    snprintf(src, sizeof src, "%s" SEP "libmain_stub.c", work);
+    snprintf(log, sizeof log, "%s" SEP "libmain_stub.log", work);
+    snprintf(out, n, "%s" SEP "libmain.so", work);
+    FILE *f = fopen(src, "wb");
+    if (!f) return false;
+    fputs("void lasrecomp_libmain_stub(void) {}\n", f);
+    fclose(f);
+    Args a = {0};
+    compiler(&a, t);
+    add_split(&a, GAMELIB_ANDROID_SHARED);
+    add(&a, "-Wl,-soname,libmain.so");
+    add(&a, "-o");
+    add(&a, out);
+    add(&a, src);
+    PlatProc p = spawn(a.v, log);
+    args_free(&a);
+    int r = -1;
+    while (p && (r = finished(p)) < 0) sleep_ms(20);
+    if (!p || r != 0) { LOG("[gamebuild] the libmain.so stub didn't build (%d): %s\n", r, log); return false; }
+    return true;
+}
+
 // ------------------------------------------------------------------ the build
 static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, char *why, size_t why_size);
 
@@ -771,14 +818,20 @@ static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, ch
     static bool registered;
     if (!registered) registered = true, atexit(end_all);
     g_killed = false, g_cfg_stopped = false;
-    bool ios = o->target == GAMEBUILD_IOS;
-    if (!gamelib_full_id_for(ios ? GAMELIB_IOS_ID : GAMELIB_ID, game_dir, g_full_id, sizeof g_full_id)) {
+    bool ios = o->target == GAMEBUILD_IOS, android = o->target == GAMEBUILD_ANDROID;
+    if (!gamelib_full_id_for(ios ? GAMELIB_IOS_ID : android ? GAMELIB_ANDROID_ID : GAMELIB_ID, game_dir, g_full_id,
+                             sizeof g_full_id)) {
         snprintf(why, why_size, LN("the game files' exefs/main is missing or unreadable"));
         return false;
     }
     Tools t;
     if (ios ? !find_ios_tools(&t, o->ios_kit, o->progress, why, why_size) : !find_tools(&t)) {
         if (!ios) snprintf(why, why_size, LN("the game code builder is missing from this copy of LAS Recomp"));
+        return false;
+    }
+    t.android = android;
+    if (android && !t.zig) {  // (only zig compiles for the phone from any desktop)
+        snprintf(why, why_size, "the game code builder's compiler (zig) is missing: it builds the Android game code");
         return false;
     }
 #ifdef __ANDROID__
@@ -796,7 +849,8 @@ static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, ch
     }
 #endif
     // (lib_id: the generation's id; the library's is g_full_id, that plus the game's build ID)
-    const char *lib_name = ios ? GAMELIB_IOS_NAME : GAMELIB_NAME, *lib_id = ios ? GAMELIB_IOS_ID : GAMELIB_ID;
+    const char *lib_name = ios ? GAMELIB_IOS_NAME : android ? GAMELIB_ANDROID_NAME : GAMELIB_NAME;
+    const char *lib_id = ios ? GAMELIB_IOS_ID : android ? GAMELIB_ANDROID_ID : GAMELIB_ID;
     char work[1100], tmp[1100];
     snprintf(work, sizeof work, "%s" SEP ".gamebuild", game_dir);
     snprintf(tmp, sizeof tmp, "%s" SEP "%s.tmp", work, lib_name);
@@ -810,9 +864,10 @@ static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, ch
     const char *inputs[] = {input_paths[2], input_paths[3], input_paths[4], input_paths[5], t.cc};
     // The compiler's contents identify it, so relocating the app does not discard reusable objects.
     snprintf(spec, sizeof spec, "LASBUILD3\n%s\n%s\n%s\nzig=%d pointer=%d%s%s\n", GAMELIB_BASE_ID,
-             ios ? GAMELIB_IOS_CFLAGS : GAMELIB_CFLAGS, ios ? "ios" : GAMELIB_SHARED, t.zig, (int)sizeof(void *),
-             ios ? " target=" : t.zig && ZIG_TARGET[0] ? " target=" : "",  // (+ the target: objects from before
-             ios ? "aarch64-ios" : t.zig ? ZIG_TARGET : "");                  // it are rebuilt once)
+             ios ? GAMELIB_IOS_CFLAGS : android ? GAMELIB_ANDROID_CFLAGS : GAMELIB_CFLAGS,
+             ios ? "ios" : android ? GAMELIB_ANDROID_SHARED : GAMELIB_SHARED, t.zig, (int)sizeof(void *),
+             ios || android ? " target=" : t.zig && ZIG_TARGET[0] ? " target=" : "",  // (+ the target: objects
+             ios ? "aarch64-ios" : android ? ZIG_ANDROID_TARGET : t.zig ? ZIG_TARGET : "");  // from before it are rebuilt once)
     if (o->progress) o->progress(0, LN("Checking completed build files..."));
     bool resuming = build_cache_resumable(game_dir);  // (a cancelled or interrupted build; read before open marks this one)
     BuildCache *cache = build_cache_open(game_dir, spec, inputs, 5, why, why_size);
@@ -900,7 +955,7 @@ static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, ch
 #ifdef LARECOMP_DYN_BASE
         add(&a, "--dyn-base");  // (rt.h: the window moves; the library follows it)
 #endif
-        if (ios) {  // (the iOS app: AArch64 inline asm whatever this desktop is, and the moving window: rt.h)
+        if (ios || android) {  // (the iOS / Android app: AArch64 inline asm whatever this desktop is, the moving window)
             add(&a, "--simd"), add(&a, "asm");
 #ifndef LARECOMP_DYN_BASE
             add(&a, "--dyn-base");
@@ -1063,6 +1118,16 @@ static bool gamebuild_run_tools(const char *game_dir, const GameBuildOpts *o, ch
             add(&a, "-o"), add(&a, tmp);
             add(&a, at);
             add(&a, t.tbd);
+        } else if (t.android) {  // zig cc for the phone, against a libmain.so stub (its DT_NEEDED: the app's at load)
+            char stub[1100];
+            if (!android_libmain_stub(&t, work, stub, sizeof stub)) f = NULL;  // (the link then "didn't start")
+            compiler(&a, &t);
+            add_split(&a, GAMELIB_ANDROID_SHARED);
+            add(&a, "-o");
+            add(&a, tmp);
+            add(&a, at);
+            add(&a, "-Wl,--no-as-needed");  // (the stub defines none of what it uses: kept as its DT_NEEDED anyway)
+            add(&a, stub);
         } else
 #ifdef _WIN32
         if (t.zig_rt[0]) {  // the linker itself, with the runtime built ahead of time (its flags and libraries: link.rsp)

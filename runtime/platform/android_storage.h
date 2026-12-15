@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 // Opens the picker; done(uri) is called on another thread with the folder, or NULL when nothing was picked.
+void android_setup_active(bool active);
 bool android_pick_folder(void (*done)(const char *uri));
 // Copies exefs and romfs from the picked folder (found as launcher.mm's find_game does) to dst/exefs and dst/romfs.
 // 0 copied, 1 not found, 2 game packages instead of files, 3 copy failed, -1 cancelled.
@@ -32,6 +33,9 @@ bool android_driver_error_dialog(const char *text);
 // The start screen's update check: GET url (GitHub's JSON API, with that User-Agent) into the file out. Blocks; false
 // on any failure (the file is then gone).
 bool android_fetch(const char *url, const char *out, const char *user_agent);
+
+// FAST: opens a content:// link from the system file picker for reading: a file descriptor (the caller closes it), or -1
+int android_open_uri(const char *uri);
 
 #ifdef __cplusplus
 }

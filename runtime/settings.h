@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 enum { ASPECT_UNLOCKED = 0, ASPECT_ORIGINAL = 1 };
-enum { RES_MATCH = 0, /* 1..8 = 1x..8x */ RES_DYNAMIC = 9 /* output_scale.c's mode while dyn_res is on */, RES_Q75 = 10, RES_Q25 = 11, RES_Q50 = 12 };
+enum { RES_MATCH = 0, /* 1..8 = 1x..8x */ RES_DYNAMIC = 9 /* output_scale.c's mode while dyn_res is on */, RES_Q75 = 10, RES_Q25 = 11, RES_Q50 = 12, RES_Q62 = 13 };
 // (11 was 67% of the display: larecomp.ini "67%" now loads as RES_Q75)
 enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /* Windows: AMD FSR 1 */ };
 #ifdef __APPLE__
@@ -39,7 +39,7 @@ enum { FPS_OFF, FPS_TOP_LEFT, FPS_TOP_RIGHT, FPS_BOTTOM_LEFT, FPS_BOTTOM_RIGHT, 
 typedef struct {
     int aspect;          // ASPECT_*: unlocked = fill the window (wider/taller views), original = 16:9 with bars
     bool fullscreen;
-    int res_mode;        // RES_MATCH, 1..4 (N x the Switch's 1080p), RES_DYNAMIC, RES_Q75/50/25 (share of the display)
+    int res_mode;        // RES_MATCH, 1..4 (N x the Switch's 1080p), RES_DYNAMIC, RES_Q75/62/50/25 (share of the display)
     bool res_auto;       // never chosen: the default for this GPU (settings_resolve_defaults); saved as "auto"
     bool dyn_res;        // Dynamic resolution (its own toggle since 2026-11-12, was res_mode RES_DYNAMIC): up to the
                          // display's resolution, res_mode set aside while it's on (output_scale.c)
@@ -56,7 +56,6 @@ typedef struct {
     bool movie_audio;
     bool powerup_music;  // Guardian Acorn / Piece of Power music (hle/powerup_music.c)
     bool menu_sounds;    // LAS Recomp's own menu sounds (runtime/menu_sfx.c)
-    int fusion_fps_cap;  // optional display cap from 30 to 59, zero keeps the 60 Hz game clock
     bool frame_interp;   // Frame Generation: extra images between the game's frames (runtime/nvn/interp.c)
     bool metal_hud;      // macOS: Apple's Metal Performance HUD over the game (runtime/nvn/metal.m metal_hud_apply)
     int show_fps;        // FPS_*: the frame rate counter's corner (FPS_OFF: none)
@@ -128,13 +127,18 @@ typedef struct {
     int touch_mode;      // 0 Auto (while no controller is connected), 1 Always, 2 Off
     bool touch_stick_fixed;  // the touch stick stays in its place (else its base comes to the thumb)
     bool touch_dpad;  // the on-screen stick drawn and read as an 8-way D-pad (mobile/touch_controls.mm)
+    // FAST racing (touch_controls.mm): how the ship is steered - 0 the slider, 1 two buttons, 2 tilting the phone, 3 tilt
+    // and the slider together; how much the tilt and the slider steer (percent: 100 = full steering at 22 degrees of
+    // tilt / at 0.56 of the slider's half), the tilt's dead zone (degrees), its direction turned round
+    int touch_steer, tilt_sens, slide_sens, tilt_dead;
+    bool tilt_invert, gyro_steer;
     bool touch_edit_button;  // the on-screen button (top, beside the menu's) that opens the layout editor
     bool touch_hide_xy_hud;  // the game's own X / Y item HUD hidden while the on-screen controls are shown
     float touch_opacity; // 0.15 .. 1
     float touch_size;    // 0.6 .. 1.6 (1 = the default layout)
     // the layout editor (touch_controls.mm): per control, moved (its place: share of the screen), size (x), hidden;
     // saved as touch_ctl_<name> = x, y, size, hidden
-#define TOUCH_NCTL 14
+#define TOUCH_NCTL 15
     bool touch_moved[TOUCH_NCTL];
     float touch_pos[TOUCH_NCTL][2];
     float touch_scale[TOUCH_NCTL];
@@ -144,10 +148,9 @@ typedef struct {
     bool shader_prep;
     bool shader_wait;
     bool desktop_shortcut;  // FAST RMX: the desktop shortcut was made once (not again after the player deletes it)
-    bool motion_blur;   // FAST RMX and FAST Fusion: the game's motion blur (Fusion: runtime/hle/fusion_patches.c)
-    bool vignette;      // FAST Fusion: the darkened picture corners (runtime/hle/fusion_patches.c)
-    bool chromatic_aberration;  // FAST Fusion: the colour fringes toward the picture's edges (the same)
-    int fusion_mode;    // FAST Fusion: the game's own graphics mode, set from the launcher (0 Quality, 1 Pure, 2 Performance)
+    bool motion_blur;   // FAST RMX: the game's motion blur (drawn at half size: softer while moving)
+    int fusion_mode;    // FAST Fusion: the game's own graphics mode, set from the launcher (0 Quality, 1 Pure, 2 Performance, 3 Ultra Quality)
+    int fusion_fps;     // FAST Fusion: 0 auto (phones 30, the rest 60), 1 = 60 fps, 2 = 30 fps (settings_fusion_30)
     // FAST: the picture's colours, applied to the finished game image in the present pass (nvn/screen_filter.h):
     // a profile (COLOUR_PROFILE_*) and the player's own brightness / gamma / saturation on top, in percent
     int colour_profile, colour_brightness, colour_gamma, colour_saturation;
@@ -186,6 +189,17 @@ const Settings *settings_defaults(void);  // the built-in defaults (before larec
 void settings_resolve_defaults(bool integrated);
 extern int g_default_upscaler;  // UPSCALE_*: what the menu shows as the default
 extern int g_default_res_mode;  // RES_*: likewise
+// FAST Fusion at 30 fps: the game updates 60 times a second and draws every second one, as its own Ultra Quality mode
+// does (vulkan/device.c fusion_script_hooks) - full speed on a GPU that cannot draw 60.
+bool settings_fusion_30(void);
+int phone_preset(void);
+void phone_apply_preset(int index);
+extern const char *const phone_presets[4];
+const char *phone_advice(int width, int height);
+bool phone_select(int preset, int width, int height);
+#ifdef __ANDROID__
+void phone_measure(int w, int h, unsigned frames, double seconds, long long gpu_ns, bool racing);
+#endif
 // An integrated GPU (as settings_resolve_defaults was told): the fixed 1x renders 1280x720 there, what the game itself
 // picked on such a GPU (runtime/nvn/output_scale.c)
 extern bool g_gpu_integrated;

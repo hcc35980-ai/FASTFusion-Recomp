@@ -12,12 +12,13 @@
     <!-- (the start screen's update check: GitHub's releases list, runtime/ui/launcher.mm) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- the game kept alive (paused) while another app is in front: PlayService -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
-        android:label="LAS Recomp"
-        android:icon="@mipmap/ic_launcher"
+        android:label="FAST Fusion Recomp"
+        android:icon="@drawable/fusion_icon"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
         android:enableOnBackInvokedCallback="false"

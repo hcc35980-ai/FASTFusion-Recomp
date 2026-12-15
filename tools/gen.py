@@ -421,12 +421,6 @@ class Module:
             if a in labels:
                 flush()
                 out.append(f'L_{a:x}:;')
-            if a in SPINS:  # a busy-wait loop's first instruction (tools/patches_fusion.py): a CPU pause each time round
-                flush()
-                w = struct.unpack_from('<I', self.nso.image, a - self.base)[0]
-                if w != SPINS[a]:
-                    raise ValueError(f'busy wait {a:#x}: instruction {w:#010x}, expected {SPINS[a]:#010x}')
-                out.append('    { extern void rt_spin_pause(void); rt_spin_pause(); }')
             if a - self.base in RANDO_CODE:  # randomizer patch site: the active seed picks the instruction
                 flush()
                 out.append(f'    {{ extern uint32_t rando_word(uint64_t); uint32_t rw = rando_word({gaddr(a)});')
@@ -518,7 +512,6 @@ class Module:
 # tools/patches.py, for the main module only (its sites are main addresses): loaded in main() once the game version
 # is known from the NSO's build ID (tools/game_addresses.py; an unknown build ID stops the generator)
 HOOKS, PATCHES = {}, {}
-SPINS = {}  # busy-wait loop starts -> their instruction word (tools/patches_fusion.py)
 
 # --dyn-base (lifter.gaddr): jump table and dispatch switches compare window offsets, so their case labels stay
 # constants; the hand-written patches' code addresses move with the window like the lifted ones.
@@ -564,7 +557,6 @@ FORK_BUILDS = ('C0F68FCCBDA04BB5', 'E76E60EF4FE21DEC')
 
 
 def main():
-    global HOOKS, PATCHES, SPINS
     ap = argparse.ArgumentParser()
     ap.add_argument('name')
     ap.add_argument('nso')
@@ -595,13 +587,8 @@ def main():
     m = Module(args.name, args.nso, args.base, args.simd)
     if m.nso.build_id.upper().startswith(FORK_BUILDS):  # (a game this fork targets: as --no-game-patches)
         lifted_main = False
-    import patches_fusion  # FAST Fusion 1.4: its own patch table, whatever the options (tools/patches_fusion.py)
-    fusion_patches, fusion_spins = patches_fusion.select(args.name, m.nso.build_id)
-    if fusion_patches or fusion_spins:
-        PATCHES.update(fusion_patches)
-        SPINS = fusion_spins
-        print(f'{args.name}: FAST Fusion 1.4 patches: {len(fusion_patches)} sites, {len(fusion_spins)} busy waits', file=sys.stderr)
     if lifted_main:
+        global HOOKS, PATCHES
         import game_addresses
         try:
             version = game_addresses.select_build_id(m.nso.build_id)

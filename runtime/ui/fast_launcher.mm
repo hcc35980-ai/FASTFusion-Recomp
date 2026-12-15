@@ -33,6 +33,19 @@
 
 #include "../gamebuild.h"
 #include "../gamelib.h"
+#ifdef __ANDROID__  // (FAST on Android: the game comes as one pack made on the PC - runtime/androidimport.c)
+#include "../androidimport.h"
+#include "../platform/android_storage.h"
+#define ANDROID_PACK_ONLY 1
+#else
+#define ANDROID_PACK_ONLY 0
+#endif
+#if !defined(__ANDROID__) && LARECOMP_IOSEXPORT  // (the PC's "Build for Android": fast_android.inc; miniz comes with the iOS export)
+#include "../androidexport.h"
+#define FAST_ANDROID_EXPORT 1
+#else
+#define FAST_ANDROID_EXPORT 0
+#endif
 extern "C" {
 #include "input_bind.h"
 #include "game_addresses.h"
@@ -51,21 +64,31 @@ void vk_imgui_fonts_rebuild(void);
 const char *vk_gpu_name(void);
 }
 
-#include "fast_display.inc"
-#include "fast_icons.inc"
-
+#if PLAT_TOUCH
+extern "C" void touch_recenter(void);
+#endif
 namespace {
-using namespace FusionDisplay;
 
 enum { P_PLAY, P_DISPLAY, P_CONTROLS, P_GENERAL, P_N };
 const char *const k_pages[P_N] = {"GAME", "DISPLAY", "CONTROLS", "GENERAL"};
-const char *const k_subs[P_N] = {"Your game files, and how to play", "Screen, performance and picture quality", "Vibration, button layout and key bindings",
+const char *const k_subs[P_N] = {"Your game files, and how to play", "Window, resolution and the performance overlay", "Vibration, button layout and key bindings",
                                  "Sound, folders, shaders and defaults"};
 const ImU32 C_ACC = IM_COL32(255, 42, 122, 255), C_ACC_HI = IM_COL32(255, 96, 160, 255), C_TEXT = IM_COL32(236, 238, 244, 255),
             C_DIM = IM_COL32(140, 146, 160, 255), C_LINE = IM_COL32(255, 255, 255, 26), C_BOX = IM_COL32(24, 26, 34, 255),
             C_ROW = IM_COL32(255, 255, 255, 12);
 ImFont *F_body, *F_small, *F_head, *F_nav, *F_menu, *F_title, *F_big;
-float S = 1;         // layout scale: 1 at 1080 lines
+float S = 1;         // layout scale: 1 at 1080 lines (a phone: at 640 - everything about 1.7 times larger)
+// The phone layout: on Android always, on the PC with LARECOMP_PHONE_UI=1 (to look at it). Its start screen has big
+// buttons for thumbs, its pages scroll with a drag (user 2026-12-12: the PC layout was tiny on a phone).
+bool phone_ui() {
+#ifdef __ANDROID__
+    return true;
+#else
+    static const bool p = getenv("LARECOMP_PHONE_UI") != NULL;
+    return p;
+#endif
+}
+float ui_lines() { return phone_ui() ? 640.0f : 1080.0f; }  // (the screen height S is 1 at)
 std::string g_hint;  // the hovered row's description (bottom bar)
 std::string g_root;
 long long g_cache_bytes = -1;
@@ -92,28 +115,24 @@ void display_defaults(SDL_Window *win) {
 void load_fonts(float s) {
     ImGuiIO &io = ImGui::GetIO();
     io.Fonts->Clear();
-#ifdef _WIN32
     const char *body = "C:/Windows/Fonts/bahnschrift.ttf", *bold = "C:/Windows/Fonts/segoeuib.ttf", *big = "C:/Windows/Fonts/impact.ttf";
-#else
-    // Arch / SteamOS, Debian and Fedora install DejaVu in different folders.
-    auto face = [](const char *file) {
-        for (const char *dir : {"/usr/share/fonts/TTF/", "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu-sans-fonts/"}) {
-            std::string path = std::string(dir) + file;
-            if (access(path.c_str(), R_OK) == 0) return path;
-        }
-        return std::string();
-    };
-    auto regular = face("DejaVuSans.ttf"), heavy = face("DejaVuSans-Bold.ttf");
-    const char *body = regular.c_str(), *bold = heavy.empty() ? body : heavy.c_str(), *big = bold;
+#ifdef __ANDROID__  // (no Windows fonts there - ImGui's tiny built-in one was all it had: the phone's Roboto, else the bundled DejaVu)
+    static char a_body[1100], a_bold[1100];
+    if (!a_body[0]) {
+        if (access("/system/fonts/RobotoStatic-Regular.ttf", R_OK) == 0) snprintf(a_body, sizeof a_body, "/system/fonts/RobotoStatic-Regular.ttf");
+        else if (!rt_resource("DejaVuSans.ttf", "third_party/fonts/DejaVu/DejaVuSans.ttf", a_body, sizeof a_body)) a_body[0] = '-';
+        if (!rt_resource("DejaVuSans-Bold.ttf", "third_party/fonts/DejaVu/DejaVuSans-Bold.ttf", a_bold, sizeof a_bold))
+            snprintf(a_bold, sizeof a_bold, "%s", a_body);
+        fprintf(stderr, "[launcher] fonts %s, %s\n", a_body, a_bold);
+    }
+    body = a_body, bold = big = a_bold;
 #endif
     auto add = [&](const char *p, float px) -> ImFont * {
         ImFont *f = access(p, R_OK) == 0 ? io.Fonts->AddFontFromFileTTF(p, px * s) : NULL;
-        if (f) return f;
-        ImFontConfig cfg;
-        cfg.SizePixels = px * s;
-        return io.Fonts->AddFontDefault(&cfg);
+        return f ? f : io.Fonts->AddFontDefault();
     };
-    F_body = add(body, 27), F_small = add(body, 21), F_head = add(bold, 24), F_nav = add(body, 34), F_menu = add(body, 50);
+    F_body = add(body, phone_ui() ? 34 : 27), F_small = add(body, phone_ui() ? 24 : 21);
+    F_head = add(bold, phone_ui() ? 28 : 24), F_nav = add(body, phone_ui() ? 40 : 34), F_menu = add(body, phone_ui() ? 56 : 50);
     F_title = add(big, 68), F_big = add(big, 120);
     io.Fonts->Build();
 }
@@ -373,29 +392,41 @@ static void fast_pad_diagram(float w) {
     ImGui::Dummy(ImVec2(w, h + 30 * S));
 }
 
+// A phone: a finger dragged up or down a page scrolls it (a tap still presses what it is on; a drag across a slider
+// still moves the slider)
+void drag_scroll() {
+    if (!phone_ui()) return;
+    static bool scrolling;
+    if (!ImGui::IsMouseDown(0)) { scrolling = false; return; }
+    if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return;
+    ImVec2 d = ImGui::GetMouseDragDelta(0, 0);
+    if (!scrolling && fabsf(d.y) > 16 * S && fabsf(d.y) > fabsf(d.x) * 1.5f) scrolling = true, ImGui::ClearActiveID();
+    if (scrolling) ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+}
 void section(const char *name) {
     ImGui::Dummy(ImVec2(0, 14 * S));
     ImVec2 p = ImGui::GetCursorScreenPos();
-    fusion_icon(name, p, 26 * S, C_ACC);
-    text(F_head, C_TEXT, ImVec2(p.x + 38 * S, p.y - 2 * S), name);
+    ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 5 * S, p.y + 26 * S), C_ACC);
+    text(F_head, C_TEXT, ImVec2(p.x + 18 * S, p.y - 2 * S), name);
     ImGui::Dummy(ImVec2(0, 38 * S));
 }
 // A row: its label on the left; returns where the control goes (right part), sets *w to its width
 ImVec2 row(const char *label, const char *desc, float *w, float frac = 0.48f, bool nav = true) {
-    float W = ImGui::GetContentRegionAvail().x, H = 52 * S;
+    float W = ImGui::GetContentRegionAvail().x, H = (phone_ui() ? 84 : 52) * S;
     ImVec2 p = ImGui::GetCursorScreenPos();
     bool hov = ImGui::IsMouseHoveringRect(p, ImVec2(p.x + W, p.y + H)) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     g_row_focus = nav && nav_item();
     ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (phone_ui()) dl->AddRectFilled(ImVec2(p.x, p.y + 3*S), ImVec2(p.x + W, p.y + H - 3*S), IM_COL32(24,26,37,245), 14*S);
     if (hov || g_row_focus) dl->AddRectFilled(p, ImVec2(p.x + W, p.y + H), C_ROW), g_hint = desc;
     if (g_row_focus) {
         dl->AddRectFilled(p, ImVec2(p.x + 5 * S, p.y + H), C_ACC);
         if (g_nav.moved) ImGui::SetScrollHereY(0.5f);
     }
-    dl->AddLine(ImVec2(p.x, p.y + H), ImVec2(p.x + W, p.y + H), C_LINE);
+    if (!phone_ui()) dl->AddLine(ImVec2(p.x, p.y + H), ImVec2(p.x + W, p.y + H), C_LINE);
     text(F_body, C_TEXT, ImVec2(p.x + 14 * S, p.y + (H - F_body->FontSize) * 0.5f), label);
     *w = W * frac;
-    ImVec2 at(p.x + W - *w - 8 * S, p.y + 7 * S);
+    ImVec2 at(p.x + W - *w - 8 * S, p.y + (phone_ui() ? 10 : 7) * S);
     ImGui::Dummy(ImVec2(W, H));
     return at;
 }
@@ -415,8 +446,8 @@ void control_style(bool push) {
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 42, 122, 140));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, C_ACC);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * S, (38 * S - F_body->FontSize) * 0.5f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * S, ((phone_ui() ? 64 : 38) * S - F_body->FontSize) * 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, phone_ui() ? 12*S : 0.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * S, 8 * S));
         ImGui::PushFont(F_body);
     } else {
@@ -446,14 +477,14 @@ bool combo(const char *label, const char *desc, int *idx, const char *const *ite
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * S, 4 * S));
     if (ImGui::BeginCombo("##c", items[*idx], ImGuiComboFlags_HeightLargest)) {
         ImGui::PushItemFlag(ImGuiItemFlags_NoNav, false);  // (the open list: ImGui's own navigation)
-        float ih = F_body->FontSize + 14 * S;
+        float ih = F_body->FontSize + (phone_ui() ? 30 : 14) * S;
         for (int i = 0; i < n; i++) {
             ImVec2 p = ImGui::GetCursorScreenPos();
             ImGui::PushID(i);
             if (ImGui::Selectable("##i", i == *idx, 0, ImVec2(0, ih)) && i != *idx) *idx = i, changed = true;
             if (i == *idx) ImGui::SetItemDefaultFocus();
             ImGui::PopID();
-            ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + 10 * S, p.y + 7 * S), C_TEXT, items[i]);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + 10 * S, p.y + (phone_ui() ? 15 : 7) * S), C_TEXT, items[i]);
         }
         ImGui::PopItemFlag();
         ImGui::EndCombo();
@@ -465,13 +496,29 @@ bool combo(const char *label, const char *desc, int *idx, const char *const *ite
     return changed;
 }
 bool toggle(const char *label, const char *desc, bool *v) {
+    if (phone_ui()) {
+        float width;
+        ImVec2 at = row(label, desc, &width), back = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(at);
+        ImGui::PushID(label);
+        bool tap = ImGui::InvisibleButton("switch", ImVec2(width, 64*S)) ||
+                   (g_row_focus && !item_disabled() && (g_nav.act || g_nav.dx));
+        ImGui::PopID();
+        if (tap) *v = !*v;
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        float x = at.x + width - 126*S, y = at.y + 32*S;
+        dl->AddRectFilled(ImVec2(x,y-25*S), ImVec2(x+108*S,y+25*S), *v ? C_ACC : IM_COL32(68,72,88,255), 25*S);
+        dl->AddCircleFilled(ImVec2(x+(*v ? 83 : 25)*S,y), 19*S, C_TEXT);
+        ImGui::SetCursorScreenPos(back);
+        return tap;
+    }
     static const char *const onoff[] = {"Off", "On"};
     int i = *v;
     bool c = combo(label, desc, &i, onoff, 2);
     *v = i != 0;
     return c;
 }
-bool slider(const char *label, const char *desc, int *v, int lo, int hi) {
+bool slider(const char *label, const char *desc, int *v, int lo, int hi, const char *fmt = "%d%%", int step = 5) {
     float w;
     ImVec2 at = row(label, desc, &w), back = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(at);
@@ -479,8 +526,8 @@ bool slider(const char *label, const char *desc, int *v, int lo, int hi) {
     control_style(true);
     ImGui::PushID(label);
     bool fc = g_row_focus && !item_disabled() && g_nav.dx;
-    if (fc) *v = *v + g_nav.dx * 5 < lo ? lo : *v + g_nav.dx * 5 > hi ? hi : *v + g_nav.dx * 5;  // (Left/Right: 5% steps)
-    bool c = ImGui::SliderInt("##s", v, lo, hi, "%d%%", ImGuiSliderFlags_AlwaysClamp) || fc;
+    if (fc) *v = *v + g_nav.dx * step < lo ? lo : *v + g_nav.dx * step > hi ? hi : *v + g_nav.dx * step;  // (Left/Right: 5% steps)
+    bool c = ImGui::SliderInt("##s", v, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp) || fc;
     ImGui::PopID();
     control_style(false);
     ImGui::SetCursorScreenPos(back);
@@ -493,7 +540,7 @@ bool button_row(const char *label, const char *desc, const char *btn) {
     control_style(true);
     ImGui::PushID(label);
     bool foc = g_row_focus && !item_disabled();
-    bool c = ImGui::Button(btn, ImVec2(w, 38 * S)) || (foc && g_nav.act);
+    bool c = ImGui::Button(btn, ImVec2(w, (phone_ui() ? 64 : 38) * S)) || (foc && g_nav.act);
     ImGui::PopID();
     control_style(false);
     ImGui::SetCursorScreenPos(back);
@@ -502,10 +549,36 @@ bool button_row(const char *label, const char *desc, const char *btn) {
 void info_row(const char *label, const char *value, ImU32 col = C_TEXT) {
     float w;
     ImVec2 at = row(label, "", &w, 0.55f, false);
-    text(F_body, col, ImVec2(at.x, at.y + (38 * S - F_body->FontSize) * 0.5f), value);
+    text(F_body, col, ImVec2(at.x, at.y + ((phone_ui() ? 64 : 38) * S - F_body->FontSize) * 0.5f), value);
 }
 
 // ---------------------------------------------------------------- settings <-> rows
+int res_get() {
+    if (g_settings.res_auto) return 0;
+    switch (g_settings.res_mode) { case RES_Q75: return 2; case RES_Q62: return 3; case RES_Q50: return 4; case RES_Q25: return 5; case 2: return 6; default: return 1; }
+}
+void res_set(int i) {
+    static const int modes[] = {RES_MATCH, RES_MATCH, RES_Q75, RES_Q62, RES_Q50, RES_Q25, 2};
+    g_settings.res_auto = i == 0;
+    g_settings.dyn_res = false;
+    g_settings.res_mode = i == 0 ? g_default_res_mode : modes[i];
+    if (i == 0 && g_settings.res_mode == RES_DYNAMIC) g_settings.res_mode = RES_MATCH;
+}
+int ups_get() { return g_settings.upscaler_auto ? 0 : g_settings.upscaler == UPSCALE_FSR1 ? 2 : 1; }
+void ups_set(int i) {
+    g_settings.upscaler_auto = i == 0;
+    g_settings.upscaler = i == 0 ? g_default_upscaler : i == 2 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
+    g_settings.antialias = i == 1 ? AA_SMAA : AA_OFF;  // (anti-aliasing follows the upscaler)
+}
+int overlay_get() { return g_settings.show_fps == FPS_OFF ? 0 : g_settings.fps_advanced ? 2 : 1; }
+void overlay_set(int i) {
+    if (g_settings.fps_corner < FPS_TOP_LEFT || g_settings.fps_corner >= N_FPS_CORNERS) g_settings.fps_corner = FPS_TOP_LEFT;
+    g_settings.show_fps = i ? g_settings.fps_corner : FPS_OFF;
+    g_settings.fps_advanced = i == 2;
+}
+const char *const k_res[] = {"Auto", "100% (native or display)", "75%", "62%", "50%", "25%", "200% (supersample)"};
+const char *const k_ups[] = {"Auto", "Bilinear", "AMD FSR 1"};
+const char *const k_overlay[] = {"Off", "Frame rate", "Full performance info"};
 
 static bool g_disp_adv;  // Settings > Display: the ADVANCED rows shown
 // The Display page's one-line advice (user 2026-12-10: "suggest best option"): the size races are drawn at against the
@@ -524,10 +597,14 @@ static void picture_advice(char *b, size_t n, bool *warn) {
         tw = g_settings.game_w, th = g_settings.game_h;
     }
     double sx, sy;
-    output_scale_estimate(tw, th, false, &sx, &sy);
+    output_scale_estimate(tw, th, g_settings.aspect == ASPECT_UNLOCKED, &sx, &sy);
     double k = game_is_fusion() || g_gpu_integrated ? 1.0 : output_scale_fusion_mode_k();  // (output_scale.c mode_height)
-    int bw = g_settings.fusion_mode == 1 ? 1920 : g_settings.fusion_mode == 2 ? 960 : 1120;  // (the mode's own 3D view)
+    int bw = g_settings.fusion_mode == 1 ? 1920 : g_settings.fusion_mode == 2 ? 960 : g_settings.fusion_mode == 3 ? 1280 : 1120;  // (the mode's own 3D view)
     int rw = (int)(bw * sx * k + 0.5), rh = (int)(bw * 9 / 16 * sy * k + 0.5);
+    if (phone_ui()) {
+        snprintf(b, n, "%d x %d (%s)", rw, rh, phone_preset() == 3 ? "Native" : ups_get() == 1 ? "Bilinear" : "FSR 1");
+        return;
+    }
     if (rh >= th - 2)
         snprintf(b, n, rh > th + 2 ? "Above %d x %d: sharpest, heavier" : "Full %d x %d, no upscaling", tw, th);
     else if (ups_get() == 1) *warn = true, snprintf(b, n, "%d x %d, upscaled: pick AMD FSR", rw, rh);
@@ -535,7 +612,7 @@ static void picture_advice(char *b, size_t n, bool *warn) {
 }
 void rows_resolution() {
     int i = res_get();
-    if (combo("Internal resolution", "The size the game is rendered at. 100% is at least the game's native 1080p; lower is faster and softer.", &i, k_res, 6)) res_set(i);
+    if (combo("Internal resolution", "The size the game is rendered at. 100% is at least the game's native 1080p; lower is faster and softer.", &i, k_res, 7)) res_set(i);
     i = ups_get();
     if (combo("Upscaler", "How a lower internal resolution is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
 }
@@ -574,7 +651,7 @@ static void fast_write_graphics_mode(void) {
     for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
     fclose(f);
     if (s.compare(0, 9, "sSavedata") != 0) return;
-    const char *mode = g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : "quality";
+    const char *mode = g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : g_settings.fusion_mode == 3 ? "ultra_quality" : "quality";
     std::string out = s;
     for (const char *key : {"\"renderModeConsole\":\"RenderMode::", "\"renderModeHandheld\":\"RenderMode::"}) {
         size_t at = out.find(key);
@@ -688,23 +765,32 @@ void reset_page(int page, SDL_Window *win) {
     const Settings *d = settings_defaults();
     switch (page) {
     case P_DISPLAY:
-        g_settings.fusion_fps_cap = d->fusion_fps_cap, g_settings.frame_interp = d->frame_interp;
-        g_settings.aspect = d->aspect, g_settings.fusion_mode = d->fusion_mode;
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
     case P_PLAY:
         if (page == P_PLAY) g_settings.unlimited_boost = d->unlimited_boost;
         res_set(0), ups_set(0);
         g_settings.colour_profile = d->colour_profile, g_settings.colour_brightness = d->colour_brightness, g_settings.colour_gamma = d->colour_gamma, g_settings.colour_saturation = d->colour_saturation;
-        g_settings.antialias = d->antialias, g_settings.motion_blur = d->motion_blur, g_settings.vignette = d->vignette, g_settings.chromatic_aberration = d->chromatic_aberration, g_settings.show_fps = d->show_fps, g_settings.fps_corner = d->fps_corner, g_settings.fps_advanced = d->fps_advanced;
+        g_settings.antialias = d->antialias, g_settings.motion_blur = d->motion_blur, g_settings.show_fps = d->show_fps, g_settings.fps_corner = d->fps_corner, g_settings.fps_advanced = d->fps_advanced;
         break;
     case P_GENERAL:
         g_settings.volume = d->volume, g_settings.audio_out = d->audio_out;
-        g_settings.menu_sounds = d->menu_sounds, g_settings.movie_audio = d->movie_audio;
         g_settings.shader_prep = d->shader_prep, g_settings.shader_wait = d->shader_wait;
         break;
     case P_CONTROLS:
         g_settings.rumble = d->rumble, g_settings.rumble_strength = d->rumble_strength, g_settings.face_by_label = d->face_by_label, g_settings.face_swap_xy = d->face_swap_xy, g_settings.bg_input = d->bg_input, g_settings.auto_accel = d->auto_accel;
+        if (phone_ui()) {
+            g_settings.touch_mode = d->touch_mode;
+            g_settings.touch_size = d->touch_size;
+            g_settings.touch_opacity = d->touch_opacity;
+            g_settings.touch_edit_button = d->touch_edit_button;
+            g_settings.touch_steer = d->touch_steer;
+            g_settings.slide_sens = d->slide_sens;
+            g_settings.tilt_sens = d->tilt_sens;
+            g_settings.tilt_dead = d->tilt_dead;
+            g_settings.tilt_invert = d->tilt_invert;
+            g_settings.gyro_steer = d->gyro_steer;
+        }
         bind_reset(BIND_DEV_KEY), bind_reset(BIND_DEV_PAD);
         break;
     default: break;
@@ -715,6 +801,7 @@ bool pink_button(const char *id, const char *label, ImFont *f, ImVec2 at, ImVec2
 bool flat_button(const char *label, ImVec2 at, ImVec2 size);
 // ---------------------------------------------------------------- pages
 #include "fast_game_files.inc"
+#include "fast_android.inc"
 
 // the version of this copy: version.txt beside the program (tools/release_fast.sh writes it)
 const char *fast_version() {
@@ -739,9 +826,9 @@ void fsrdl_popup() {}
 // The GAME page's quick settings: the ones a controller player looks for first (user 2026-12-10: Auto accelerate,
 // Unlock everything and Coins were hard to find on the other pages)
 static void rows_quick() {
-    {
+    {   static const char *const aa[] = {"Off", "Semi", "Full"};
         int a = g_settings.auto_accel;
-        if (combo("Auto accelerate", drive_help, &a, k_drive, 3))
+        if (combo("Auto accelerate", "Off: as normal. Semi: hold Accelerate for 3 seconds and it stays on until you Brake, press Accelerate again, or the race ends. Full: your ship always accelerates in a race, so you can focus on steering, boosting and phase shifting.", &a, aa, 3))
             g_settings.auto_accel = a;
     }
     toggle("Unlimited Boost", "Practice only. Refill Boost automatically. Game progress and times are not saved while enabled.", &g_settings.unlimited_boost);
@@ -767,24 +854,42 @@ static void rows_quick() {
 
 void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     text(F_body, C_DIM, ImVec2(x0, y0), k_subs[P_PLAY]);
-    float cy = y0 + 46 * S, cw = (w - 40 * S) * 0.5f, ch = h - 46 * S;
+    float cy = y0 + 46 * S, cw = phone_ui() ? w : (w - 40 * S) * 0.5f, ch = h - 46 * S;
     ImGui::SetCursorScreenPos(ImVec2(x0, cy));
     ImGui::BeginChild("status", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
     section("GAME FILES");
     rows_game_files(win, cw);
+    rows_android();
     section("QUICK SETTINGS");
     rows_quick();
-    section("THIS PC");
+    section(phone_ui() ? "THIS DEVICE" : "THIS PC");
     info_row("Graphics card", vk_gpu_name());
     info_row("Display", g_display.c_str());
     if (g_cache_bytes < 0) g_cache_bytes = dir_bytes(cache_dir());
     char buf[96];
     snprintf(buf, sizeof buf, g_cache_bytes ? "%.1f MB saved" : "Empty (first run compiles shaders)", g_cache_bytes / 1048576.0);
     info_row("Shader cache", buf);
-    ImGui::EndChild();
-    ImGui::SetCursorScreenPos(ImVec2(x0 + cw + 40 * S, cy));
-    ImGui::BeginChild("quick", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
+    if (!phone_ui()) {
+        drag_scroll();
+        ImGui::EndChild();
+        ImGui::SetCursorScreenPos(ImVec2(x0 + cw + 40 * S, cy));
+        ImGui::BeginChild("quick", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
+    }
     section("HOW TO PLAY");
+    if (phone_ui()) {  // (the touch controls' racing layout: runtime/ui/mobile/touch_controls.mm)
+        info_row("Steer", g_settings.touch_steer == 1 ? "Left / right, bottom left" : g_settings.touch_steer == 2 ? "Tilt the phone" :
+                          g_settings.touch_steer == 3 ? "Tilt, or slide bottom left" : "Slide bottom left");
+        info_row("Lean", (g_settings.touch_steer == 2) ? "Hold a LEAN circle" : "Slide to the outer edge");
+        info_row("Gas", "Swipe up to lock, tap to release");
+        info_row("Boost / Switch / Jump", "Tap or slide from GAS");
+        info_row("Start (L + R)", "START, bottom middle");
+        info_row("Camera / Pause", "Open the top right arrow");
+        info_row("Move the buttons", "Top right arrow, then pencil");
+        info_row("Version", fast_version());
+        drag_scroll();
+        ImGui::EndChild();
+        return;
+    }
     info_row("Accelerate / Boost", "K  /  E    (A / R)");
     info_row("Steer", "W A S D    (left stick)");
     info_row("Lean left / right", "1  /  3    (ZL / ZR)");
@@ -792,53 +897,123 @@ void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     info_row("In-game menu", "F1 or Esc    (Home, or Back + Start)");
     info_row("Quit from the title", "B    (Return to Launcher / Quit)");
     info_row("Version", fast_version());
+    drag_scroll();
     ImGui::EndChild();
 }
 
 void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float h) {
-    text(F_body, C_DIM, ImVec2(x0, y0), k_subs[page]);
-    float cy = y0 + 46 * S, cw = (w - 40 * S) * 0.5f, ch = h - 46 * S;
+    const char *subtitle = k_subs[page];
+    if (phone_ui()) {
+        if (page == P_CONTROLS) subtitle = "Touch controls, steering and vibration";
+        if (page == P_DISPLAY) subtitle = phone_advice(g_disp_w,g_disp_h);
+        if (page == P_GENERAL) subtitle = "Sound, shaders and cache";
+    }
+    text(F_body, C_DIM, ImVec2(x0, y0), subtitle);
+    float cy = y0 + 46 * S, cw = phone_ui() ? w : (w - 40 * S) * 0.5f, ch = h - 46 * S;
     ImGui::SetCursorScreenPos(ImVec2(x0, cy));
-    ImGui::BeginChild("left", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
+    ImGui::BeginChild(phone_ui() ? k_pages[page] : "left", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
     int i;
     switch (page) {
     case P_DISPLAY: {
         // The everyday rows; the rest under ADVANCED, folded away until asked for (user 2026-12-10)
-        section("SCREEN");
+        section(phone_ui() ? "GRAPHICS PRESET" : "SCREEN");
         // the game's window, from PLAY on (this launcher keeps its own size); not past the screen's
         static const char *const sizes[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440", "3200 x 1800", "3840 x 2160 (4K)", "5120 x 2880 (5K)"};
         const int (*dims)[2] = k_win_dims;
-        info_row("Your display", g_display.c_str());
-        row_fullscreen(win);
+        if (!phone_ui()) info_row("Your display", g_display.c_str());
+        if (phone_ui()) {
+            int preset = phone_preset();
+            float width = (ImGui::GetContentRegionAvail().x - 36*S) / 4;
+            for (int j = 0; j < 4; ++j) {
+                if (j) ImGui::SameLine(0,12*S);
+                bool focus = nav_item();
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 15*S);
+                ImGui::PushStyleColor(ImGuiCol_Button, preset == j ? C_ACC : C_BOX);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, C_ACC_HI);
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, C_ACC);
+                ImVec2 pos = ImGui::GetCursorScreenPos();
+                if (ImGui::Button(phone_presets[j], ImVec2(width,84*S)) || (focus && g_nav.act)) phone_select(j,g_disp_w,g_disp_h);
+                if (focus) focus_frame(pos, ImVec2(pos.x+width,pos.y+84*S));
+                ImGui::PopStyleColor(3);
+                ImGui::PopStyleVar();
+            }
+            ImGui::Dummy(ImVec2(0,10*S));
+            char base[128];
+            bool warning;
+            picture_advice(base, sizeof base, &warning);
+            info_row("Base 3D resolution", base);
+            if (preset == 3) info_row("Ultra", "Native display, restart to apply");
+            static const char *const rates[] = {"Auto", "60 fps", "30 fps (steady)"};
+            combo("Frame rate", "Auto targets 30 fps. Try 60 fps on faster devices.", &g_settings.fusion_fps, rates, 3);
+            i = res_get();
+            if (combo("Internal resolution", "Lower this to reduce GPU load. FSR 1 sharpens the result.", &i, k_res, 7)) res_set(i);
+            static const char *const aspect[] = {"Fill screen", "Original 16:9"};
+            i = g_settings.aspect == ASPECT_ORIGINAL;
+            if (combo("Aspect ratio", "Fill screen widens the view. Original adds side bars.", &i, aspect, 2))
+                g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
+        } else {
         i = 0;
         for (int k = 0; k < 7; k++) if (dims[k][0] == g_settings.game_w && dims[k][1] == g_settings.game_h) i = k;
-        if (combo("Window size", "Applies when Fullscreen is off. Fullscreen uses the display size.", &i, sizes, 7))
+        if (combo("Resolution", "The game's size when it plays in a window (Fullscreen off, under Advanced). Fullscreen uses your display's own.", &i, sizes, 7))
             g_settings.game_w = dims[i][0], g_settings.game_h = dims[i][1], g_settings.window_w = dims[i][0], g_settings.window_h = dims[i][1];
-        i = g_settings.aspect == ASPECT_ORIGINAL;
-        if (combo("Aspect ratio", "Choose how to use the extra space on a wide display.", &i, k_aspects, 2))
-            g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
-        section("PERFORMANCE");
-        i = rate_get();
-        if (combo("Frame rate", rate_help, &i, k_rates, 6)) rate_set(i);
+        }
+        section("OVERLAY");
         rows_overlay();
-        section("WINDOW");
-        toggle("Remember window size", "Reuse the last window size on launch.", &g_settings.remember_window);
-        toggle("Pause in background", "Pause while using another window.", &g_settings.pause_unfocused);
+        if (button_row("Advanced", phone_ui() ? "Brightness, gamma and saturation." : "Fullscreen, window behaviour, internal resolution and the colour sliders.", g_disp_adv ? "Hide" : "Show"))
+            g_disp_adv = !g_disp_adv;
+        if (g_disp_adv && !phone_ui()) {
+            section("ADVANCED");
+            row_fullscreen(win);
+            toggle("Remember window size", "Open the window at the size it had when you last closed it.", &g_settings.remember_window);
+            toggle("Pause in background", "The game stops while its window is not in front.", &g_settings.pause_unfocused);
+            {   // (issue #6: ultrawide)
+                static const char *const k_wide[] = {"Fill the screen", "16:9 with bars"};
+                int i = g_settings.aspect == ASPECT_ORIGINAL ? 1 : 0;
+                if (combo("Wide screens", "On a screen wider than 16:9 (21:9, 32:9): the race fills its whole width, the HUD "
+                          "and menus stay 16:9 in the middle. 16:9 with bars: the game's own picture, black bars at the sides.",
+                          &i, k_wide, 2))
+                    g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
+            }
+        }
         break;
     }
     case P_CONTROLS: {
+        if (phone_ui()) {  // (a phone: the touch controls, no keyboard)
+            section("TOUCH CONTROLS");
+            static const char *const throttle[] = {"Slide to lock", "Hold to lock", "Automatic"};
+            combo("Throttle", "Slide up from GAS to lock or choose Hold to lock for a long press. Tap GAS again to release. Automatic handles acceleration while you steer.", &g_settings.auto_accel, throttle, 3);
+            info_row("While holding GAS", "Slide to Boost, Phase or Jump");
+            static const char *const tm[] = {"Auto (hide with a controller)", "Always", "Off"};
+            combo("On-screen controls", "Auto hides the buttons when a controller connects and restores them on disconnect.", &g_settings.touch_mode, tm, 3);
+            int sz = (int)(g_settings.touch_size * 100 + 0.5f), op = (int)(g_settings.touch_opacity * 100 + 0.5f);
+            if (slider("Size", "How big the on-screen controls are.", &sz, 60, 160)) g_settings.touch_size = sz / 100.0f;
+            if (slider("Opacity", "How solid the on-screen controls look.", &op, 15, 100)) g_settings.touch_opacity = op / 100.0f;
+            toggle("Edit button", "The pencil at the top of the screen: move and resize the controls.", &g_settings.touch_edit_button);
+            section("STEERING");
+            static const char *const st[] = {"Slider", "Buttons", "Tilt", "Tilt + slider"};
+            combo("Steering type", "Slider: slide a thumb left and right. Buttons steer progressively. Slide to the outer edges to lean. Tilt: turn the phone like a wheel. ", &g_settings.touch_steer, st, 4);
+            toggle("Gyro steering", "Turn like a wheel while keeping the same touch controls. Falls back to tilt without a gyroscope.", &g_settings.gyro_steer);
+            if (g_settings.touch_steer == 0 || g_settings.touch_steer == 3)
+                slider("Slider sensitivity", "How hard a short slide steers, in percent. Higher: full steering with a shorter slide.", &g_settings.slide_sens, 25, 250);
+            if (g_settings.gyro_steer || g_settings.touch_steer >= 2) {
+                slider("Motion sensitivity", "How hard a small tilt steers, in percent. 100: full steering at 22 degrees; 200: at 11 degrees.", &g_settings.tilt_sens, 25, 250);
+                slider("Motion dead zone", "How far the phone can turn before it steers at all, in degrees.", &g_settings.tilt_dead, 0, 10, "%d\xc2\xb0", 1);
+                #if PLAT_TOUCH
+                if (button_row("Center steering", "Hold the phone at your neutral angle when the race controls appear.", "Recenter")) touch_recenter();
+#endif
+                toggle("Invert steering", "Turn this on if tilting right steers left.", &g_settings.tilt_invert);
+            }
+        }
         section("YOUR CONTROLLER");
         fast_pad_diagram(ImGui::GetContentRegionAvail().x);
-        section("DRIVING");
-        combo("Auto accelerate", drive_help, &g_settings.auto_accel, k_drive, 3);
         section("CONTROLLER");
         toggle("Vibration", "Controller rumble from the game.", &g_settings.rumble);
         static const char *const str[] = {"25%", "50%", "75%", "100%"};
         i = g_settings.rumble_strength <= 25 ? 0 : g_settings.rumble_strength <= 50 ? 1 : g_settings.rumble_strength <= 75 ? 2 : 3;
         if (combo("Vibration strength", "How strong the rumble is.", &i, str, 4)) g_settings.rumble_strength = (i + 1) * 25;
-        toggle("Background input", "The controller keeps working while the window is not in front.", &g_settings.bg_input);
+        if (!phone_ui()) toggle("Background input", "The controller keeps working while the window is not in front.", &g_settings.bg_input);
         section("BINDINGS");
-        if (button_row("Keyboard", "Put every key back to its default.", "Reset keys")) bind_reset(BIND_DEV_KEY);
+        if (!phone_ui() && button_row("Keyboard", "Put every key back to its default.", "Reset keys")) bind_reset(BIND_DEV_KEY);
         if (button_row("Controller", "Put every controller button back to its default.", "Reset buttons")) {
             const Settings *d = settings_defaults();
             g_settings.face_by_label = d->face_by_label, g_settings.face_swap_xy = d->face_swap_xy;
@@ -849,12 +1024,11 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     case P_GENERAL: {
         section("SOUND");
         int pct = (int)(g_settings.volume * 100 + 0.5f);
-        if (slider("Master volume", "Volume of everything the game plays.", &pct, 0, 200)) g_settings.volume = pct / 100.0f;
+        if (slider("Master volume", "Volume of everything the game plays.", &pct, 0, 100)) g_settings.volume = pct / 100.0f;
         static const char *const outs[] = {"Stereo", "5.1 surround"};
         i = g_settings.audio_out == AUDIO_OUT_51;
-        if (combo("Output", "Speaker layout of the game's sound.", &i, outs, 2)) g_settings.audio_out = i ? AUDIO_OUT_51 : AUDIO_OUT_STEREO;
-        toggle("Movie audio", "Play sound in movies.", &g_settings.movie_audio);
-        toggle("Menu sounds", "Play sounds while navigating the menu.", &g_settings.menu_sounds);
+        if (combo("Speakers", "Speaker layout of the game's sound.", &i, outs, 2)) g_settings.audio_out = i ? AUDIO_OUT_51 : AUDIO_OUT_STEREO;
+        if (!phone_ui()) {
         section("FOLDERS");
         if (button_row("Data folder", "Settings, saves and the shader cache live here.", "Open")) open_folder(rt_data_root());
         if (button_row("Game files folder", "The extracted game this build runs from.", "Open")) open_folder(g_root);
@@ -866,43 +1040,53 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
             std::filesystem::create_directories(d, ec);
             open_folder(d.c_str());
         }
+        }
         section("SHADERS");
         toggle("Preload shaders", "Build the shaders seen in earlier runs before the first frame, so races start without hitches.", &g_settings.shader_prep);
         toggle("Wait for shaders", "Draws wait for a shader that is still compiling. Off: such draws are skipped for a moment (objects pop in).", &g_settings.shader_wait);
         break;
     }
     }
-    ImGui::EndChild();
-    ImGui::SetCursorScreenPos(ImVec2(x0 + cw + 40 * S, cy));
-    ImGui::BeginChild("right", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
+    if (!phone_ui()) {
+        drag_scroll();
+        ImGui::EndChild();
+        ImGui::SetCursorScreenPos(ImVec2(x0 + cw + 40 * S, cy));
+        ImGui::BeginChild("right", ImVec2(cw, ch), 0, ImGuiWindowFlags_NoBackground);
+    }
     switch (page) {
     case P_DISPLAY: {
         section("GRAPHICS");
-        combo("Graphics mode", mode_help, &g_settings.fusion_mode, k_modes, 3);
-        i = res_get();
-        if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, 6)) res_set(i);
+        static const char *const gmodes[] = {"Quality (recommended)", "Pure", "Performance", "Ultra (30 fps)"};
+        combo("Graphics mode", "The game's own graphics mode - set here, it replaces the one in the game's options. Quality: "
+              "full detail, races drawn smaller and upscaled to your screen size. Pure: races drawn at full size with no "
+              "upscaling - the heaviest. Performance: the lightest, least detail. Ultra: the game's own 30 fps mode, the most detail.",
+              &g_settings.fusion_mode, gmodes, 4);
+        static const char *const frates[] = {"Auto", "60 fps", "30 fps (steady)"};
+        if (!phone_ui()) combo("Frame rate", "60 fps: the game slows down whenever the GPU cannot keep up. 30 fps: the game still updates 60 times "
+              "a second and draws every second frame - full speed, steady, and room for a sharper picture. Auto: 30 on phones, 60 elsewhere.",
+              &g_settings.fusion_fps, frates, 3);
         {
             char adv[160];
             bool warn;
             picture_advice(adv, sizeof adv, &warn);
-            info_row("Picture", adv, warn ? C_ACC : C_TEXT);
+            if (!phone_ui()) info_row("Picture", adv, warn ? C_ACC : C_TEXT);
         }
         i = ups_get();
-        if (combo("Upscaler", "How the game's picture is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
-        fsrdl_rows();
+        if (phone_ui() && phone_preset() == 3) info_row("Upscaler", "Off at native resolution");
+        else if (combo("Upscaler", "How the game's picture is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
+        if (!phone_ui()) fsrdl_rows();
         // Anti-aliasing follows the upscaler, shown only: FSR smooths edges itself (SMAA on top only softens), plain
         // Bilinear gets SMAA (user 2026-12-10)
-        g_settings.antialias = g_settings.upscaler == UPSCALE_BILINEAR ? AA_SMAA : AA_OFF;
-        info_row("Anti-aliasing", g_settings.antialias == AA_SMAA ? "SMAA (with Bilinear)" : "Done by the upscaler", C_TEXT);
-        section("EFFECTS");
-        toggle("Motion blur", "Blur fast movement.", &g_settings.motion_blur);
-        toggle("Vignette", "Darken the edges of the picture.", &g_settings.vignette);
-        toggle("Chromatic aberration", "Add colour fringes near the edges.", &g_settings.chromatic_aberration);
+        g_settings.antialias = ups_get() == 1 ? AA_SMAA : AA_OFF;
+        if (!phone_ui() || phone_preset() != 3) info_row("Anti-aliasing", g_settings.antialias == AA_SMAA ? "SMAA (with Bilinear)" : "Done by the upscaler", C_TEXT);
+        toggle("Motion blur", "The game's blur while you move. It is drawn at half resolution, so turn it off for a sharper picture at speed.", &g_settings.motion_blur);
         section("COLOUR");
-        combo("Colour profile", "Choose a palette for the picture.", &g_settings.colour_profile, k_look, 5);
-        if (button_row("Fine tuning", "Adjust brightness, gamma and saturation.", g_disp_adv ? "Hide" : "Show"))
-            g_disp_adv = !g_disp_adv;
+        static const char *const prof[] = {"Default", "Vivid", "Racing", "Realistic", "Cinematic"};
+        combo("Colour profile", "The look of the picture. Vivid: richer colours. Racing: punchy contrast and cool whites. Realistic: natural, slightly muted. Cinematic: deeper shadows, warm.", &g_settings.colour_profile, prof, 5);
         if (g_disp_adv) {
+            section("ADVANCED");
+            i = res_get();
+            if (!phone_ui() && combo("Internal resolution", "The size the game is rendered at. 100% is at least the game's native 1080p; lower is faster and softer.", &i, k_res, 7)) res_set(i);
             slider("Brightness", "Makes the whole picture lighter or darker, on top of the colour profile.", &g_settings.colour_brightness, 50, 150);
             slider("Gamma", "Lifts or deepens the mid tones and shadows without changing black and white.", &g_settings.colour_gamma, 50, 150);
             slider("Saturation", "How strong the colours are. 0% is black and white.", &g_settings.colour_saturation, 0, 200);
@@ -914,40 +1098,42 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         int cdev, cslot, ms;
         bool cap = bind_capture_active(&cdev, &cslot, &ms);
         int fam = bind_label_family();
-        float W = ImGui::GetContentRegionAvail().x, c1 = W * 0.40f, cwid = (W - c1 - 16 * S) * 0.5f;
+        bool phone = phone_ui();  // (a phone: the controller column only, no keyboard)
+        float W = ImGui::GetContentRegionAvail().x, c1 = W * (phone ? 0.50f : 0.40f), cwid = (W - c1 - 16 * S) * (phone ? 1.0f : 0.5f);
         ImVec2 p = ImGui::GetCursorScreenPos();
         text(F_small, C_DIM, ImVec2(p.x + 14 * S, p.y), "ACTION");
-        text(F_small, C_DIM, ImVec2(p.x + c1, p.y), "KEYBOARD");
-        text(F_small, C_DIM, ImVec2(p.x + c1 + cwid + 8 * S, p.y), "CONTROLLER");
+        if (!phone) text(F_small, C_DIM, ImVec2(p.x + c1, p.y), "KEYBOARD");
+        text(F_small, C_DIM, ImVec2(p.x + c1 + (phone ? 0 : cwid + 8 * S), p.y), "CONTROLLER");
         ImGui::Dummy(ImVec2(0, 30 * S));
         control_style(true);
         for (int ai = 0; ai < N_FAST_ACTIONS; ai++) {
             const FastAction &fa = k_fast_actions[ai];
             int slot = fa.slot;
+            if (phone && slot >= BIND_PAD_COUNT) continue;  // (the keyboard's steering and menu keys)
             if (slot == BIND_LS_LEFT) {  // (the keyboard's stick, then the menus' own directions)
                 ImVec2 q = ImGui::GetCursorScreenPos();
                 text(F_small, C_DIM, ImVec2(q.x + 14 * S, q.y + 8 * S), "KEYBOARD STEERING AND MENUS");
                 ImGui::Dummy(ImVec2(0, 36 * S));
             }
             ImVec2 r = ImGui::GetCursorScreenPos();
-            float H = 44 * S;
+            float H = (phone ? 72 : 44) * S;
             if (ImGui::IsMouseHoveringRect(r, ImVec2(r.x + W, r.y + H)) && ImGui::IsWindowHovered())
-                g_hint = "Click a box, then press the new key or button. Esc cancels.";
+                g_hint = phone ? "Tap a box, then press the new controller button." : "Click a box, then press the new key or button. Esc cancels.";
             bool foc = nav_item();  // (controller: Left/Right picks the keyboard or the controller box, A changes it)
             if (foc) {
                 if (g_nav.dx) g_nav.sub = g_nav.dx > 0;
                 ImGui::GetWindowDrawList()->AddRectFilled(r, ImVec2(r.x + W, r.y + H), C_ROW);
                 ImGui::GetWindowDrawList()->AddRectFilled(r, ImVec2(r.x + 5 * S, r.y + H), C_ACC);
-                g_hint = "Left / Right picks the keyboard or the controller box, A changes it: then press the new key or button. Esc cancels.";
+                g_hint = phone ? "A changes it: then press the new controller button." : "Left / Right picks the keyboard or the controller box, A changes it: then press the new key or button. Esc cancels.";
                 if (g_nav.moved) ImGui::SetScrollHereY(0.5f);
             }
-            int fdev = g_nav.sub && slot < BIND_PAD_COUNT ? BIND_DEV_PAD : BIND_DEV_KEY;
+            int fdev = (phone || g_nav.sub) && slot < BIND_PAD_COUNT ? BIND_DEV_PAD : BIND_DEV_KEY;
             if (fa.note) {
                 text(F_body, C_TEXT, ImVec2(r.x + 14 * S, r.y + 1 * S), fa.name);
                 text(F_small, C_DIM, ImVec2(r.x + 14 * S, r.y + F_body->FontSize - 1 * S), fa.note);
             } else text(F_body, C_TEXT, ImVec2(r.x + 14 * S, r.y + (H - F_body->FontSize) * 0.5f), fa.name);
-            for (int dev = BIND_DEV_KEY; dev >= BIND_DEV_PAD; dev--) {
-                ImGui::SetCursorScreenPos(ImVec2(r.x + c1 + (dev == BIND_DEV_PAD ? cwid + 8 * S : 0), r.y + 3 * S));
+            for (int dev = phone ? BIND_DEV_PAD : BIND_DEV_KEY; dev >= BIND_DEV_PAD; dev--) {
+                ImGui::SetCursorScreenPos(ImVec2(r.x + c1 + (dev == BIND_DEV_PAD && !phone ? cwid + 8 * S : 0), r.y + 3 * S));
                 if (dev == BIND_DEV_PAD && slot >= BIND_PAD_COUNT) {  // (a controller steers with its stick)
                     text(F_small, C_DIM, ImVec2(r.x + c1 + cwid + 22 * S, r.y + (H - F_small->FontSize) * 0.5f), "Left stick");
                     continue;
@@ -958,7 +1144,7 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
                 const char *lbl = mine ? "Press..." : dev == BIND_DEV_KEY ? bind_key_label(g_bind_key[slot]) : bind_pad_label(bind_pad_host(slot), fam);
                 if (mine) ImGui::PushStyleColor(ImGuiCol_Button, C_ACC);
                 bool sel = foc && dev == fdev;
-                if ((ImGui::Button(lbl && *lbl ? lbl : "-", ImVec2(cwid, 38 * S)) || (sel && g_nav.act)) && !cap) bind_capture_begin(dev, slot);
+                if ((ImGui::Button(lbl && *lbl ? lbl : "-", ImVec2(cwid, (phone ? 64 : 38) * S)) || (sel && g_nav.act)) && !cap) bind_capture_begin(dev, slot);
                 if (sel) focus_frame(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 if (mine) ImGui::PopStyleColor();
                 ImGui::PopID();
@@ -1018,6 +1204,7 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         break;
     }
     }
+    drag_scroll();
     ImGui::EndChild();
 }
 
@@ -1097,7 +1284,7 @@ extern "C" int fast_prepare(const char *game, const char *keys) {
                 prepare_say(0.04, "Copying the game files");
                 if (!ec) fs::copy(u8p(src + "/romfs"), u8p(out + "/romfs"), fs::copy_options::recursive, ec);
                 if (ec) { fprintf(stderr, "[prepare] could not copy the game files: %s\n", ec.message().c_str()); return 2; }
-                std::ofstream(u8p(out + UNPACK_MARKER), std::ios::binary) << UNPACK_VERSION << "\n";  // (a copy, not stale)
+                if (FILE *mk = fopen_u8(out + UNPACK_MARKER, L"wb")) fprintf(mk, "%d\n", UNPACK_VERSION), fclose(mk);  // (a copy, not stale)
                 set_game_folder(out);
             }
         } else set_game_folder(g);
@@ -1144,6 +1331,79 @@ extern "C" const char *fast_direct_root(const char *root) {
     return g_game_state == G_OK && g_code_ready ? g_root.c_str() : NULL;  // (no game code yet: the start screen builds it)
 }
 
+// The start screen on a phone: the name on the left with the game files' state under it, big buttons on the right for
+// the thumbs. The button tapped: 0 play, 1 settings, 2 update (else quit), 3 quit; -1 none.
+static int title_phone(ImDrawList *dl, ImVec2 ds, bool ready, bool busy) {
+    float x = 80 * S, ty = 64 * S, big = 84 * S;
+    dl->AddText(F_big, big, ImVec2(x, ty), C_TEXT, "FAST FUSION");
+    dl->AddText(F_title, 46 * S, ImVec2(x + 2 * S, ty + big * 1.02f), C_ACC, "RECOMP");
+    float ly = ty + big + 66 * S;
+    dl->AddRectFilled(ImVec2(x, ly), ImVec2(x + 110 * S, ly + 6 * S), C_ACC);
+    text(F_body, C_DIM, ImVec2(x, ly + 22 * S), "Android edition");
+    // the game files: a card at the bottom left
+    const ImU32 good = IM_COL32(110, 230, 150, 255), warn = IM_COL32(255, 200, 90, 255);
+    float cy = ds.y - 160 * S, cw = 600 * S, chh = 104 * S;
+    dl->AddRectFilled(ImVec2(x, cy), ImVec2(x + cw, cy + chh), IM_COL32(255, 255, 255, 12), 18 * S);
+    dl->AddRectFilled(ImVec2(x, cy), ImVec2(x + 7 * S, cy + chh), ready ? good : warn, 18 * S, ImDrawFlags_RoundCornersLeft);
+    float ix = x + 36 * S, iy = cy + 36 * S;
+    if (ready) {
+        ImVec2 t[3] = {ImVec2(ix - 12 * S, iy), ImVec2(ix - 3 * S, iy + 10 * S), ImVec2(ix + 14 * S, iy - 10 * S)};
+        dl->AddPolyline(t, 3, good, 0, 5 * S);
+    } else dl->AddCircleFilled(ImVec2(ix, iy), 9 * S, warn);
+    text(F_body, ready ? good : warn, ImVec2(x + 66 * S, cy + 16 * S), ready ? "Game files ready" : busy ? "Setting up your game..." : "Game files needed");
+    text(F_small, C_DIM, ImVec2(x + 66 * S, cy + 62 * S), ready ? "FAST Fusion 1.4  -  Nintendo Switch 2" : "Make a game pack on your PC: Build for Android");
+    // the buttons
+    bool has_upd = g_upd_state == UPD_AVAILABLE;
+    std::string upd_item = "UPDATE TO " + upd_tag();
+    const char *items[4] = {ready ? "PLAY" : busy ? "SETTING UP..." : "SET UP GAME", "SETTINGS", has_upd ? upd_item.c_str() : "QUIT", "QUIT"};
+    int n = has_upd ? 4 : 3, act = -1;
+    static int focus = 0;
+    static bool navigating = false;
+    if (focus >= n) focus = 0;
+    if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        if (nav_key(ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow))
+            focus = (focus + 1) % n, navigating = true;
+        if (nav_key(ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow))
+            focus = (focus + n - 1) % n, navigating = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false))
+            act = focus, navigating = true;
+        if (ImGui::IsMouseClicked(0)) navigating = false, focus = 0;
+    }
+    float bw = 520 * S, bx = ds.x - 80 * S - bw, gap = 22 * S, h0 = 160 * S, h1 = 92 * S;
+    float y = (ds.y - (h0 + (n - 1) * (h1 + gap))) * 0.5f;
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    for (int i = 0; i < n; i++) {
+        float h = i ? h1 : h0;
+        ImGui::SetCursorScreenPos(ImVec2(bx, y));
+        ImGui::PushID(300 + i);
+        if (ImGui::InvisibleButton("b", ImVec2(bw, h))) act = i;
+        bool held = ImGui::IsItemActive();
+        ImGui::PopID();
+        float k = held ? 6 * S : 0, r = 22 * S;
+        ImVec2 a(bx + k, y + k), z(bx + bw - k, y + h - k);
+        dl->AddRectFilled(ImVec2(a.x, a.y + 6 * S), ImVec2(z.x, z.y + 8 * S), IM_COL32(0, 0, 0, 90), r);
+        if (i == 0) {  // PLAY: solid pink, a play triangle before the word
+            dl->AddRectFilled(a, z, held ? C_ACC_HI : C_ACC, r);
+            dl->AddRectFilled(ImVec2(a.x + 4 * S, a.y + 4 * S), ImVec2(z.x - 4 * S, a.y + (z.y - a.y) * 0.45f), IM_COL32(255, 255, 255, 30), r, ImDrawFlags_RoundCornersTop);
+            float tw = text_w(F_menu, items[0]), tri = 34 * S, cx = (a.x + z.x) * 0.5f - (tw + tri + 22 * S) * 0.5f, my = (a.y + z.y) * 0.5f;
+            if (ready) dl->AddTriangleFilled(ImVec2(cx, my - tri * 0.6f), ImVec2(cx + tri, my), ImVec2(cx, my + tri * 0.6f), IM_COL32(255, 255, 255, 255));
+            else cx -= (tri + 22 * S) * 0.5f;
+            text(F_menu, IM_COL32(255, 255, 255, 255), ImVec2(cx + (ready ? tri + 22 * S : 0), my - F_menu->FontSize * 0.5f), items[0]);
+        } else {
+            dl->AddRectFilled(a, z, IM_COL32(255, 255, 255, held ? 44 : 16), r);
+            dl->AddRect(a, z, IM_COL32(255, 255, 255, 70), r, 0, 2 * S);
+            text(F_nav, C_TEXT, ImVec2((a.x + z.x - text_w(F_nav, items[i])) * 0.5f, (a.y + z.y - F_nav->FontSize) * 0.5f), items[i]);
+        }
+        if (navigating && focus == i)
+            dl->AddRect(ImVec2(a.x-5*S, a.y-5*S), ImVec2(z.x+5*S, z.y+5*S), C_TEXT, r, 0, 3*S);
+        y += h + gap;
+    }
+    ImGui::PopItemFlag();
+    std::string ft = std::string(fast_version()) + "   Unofficial fan project";
+    text(F_small, C_DIM, ImVec2(ds.x - 80 * S - text_w(F_small, ft.c_str()), ds.y - 56 * S), ft.c_str());
+    return act;
+}
+
 extern "C" const char *fast_launcher_run(const char *root) {
     gamebuild_tidy();  // (an unpacked builder left over, or an older release's builder folders after an update)
     {   // the folder chosen before, else the one given on the command line
@@ -1185,7 +1445,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
     io.IniFilename = NULL;
     int pw, ph;
     SDL_GetWindowSizeInPixels(win, &pw, &ph);
-    float font_s = ph / 1080.0f;
+    float font_s = ph / ui_lines();
     load_fonts(font_s);
     ImGuiStyle &st = ImGui::GetStyle();
     st.WindowRounding = st.ChildRounding = st.PopupRounding = 0;
@@ -1215,8 +1475,8 @@ extern "C" const char *fast_launcher_run(const char *root) {
             if (e.type == SDL_EVENT_QUIT) { settings_save(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
         }
         SDL_GetWindowSizeInPixels(win, &pw, &ph);
-        if (ph > 0 && fabsf(ph / 1080.0f - font_s) > 0.04f * font_s) {  // (the window's size changed: fonts at the new one)
-            font_s = ph / 1080.0f;
+        if (ph > 0 && fabsf(ph / ui_lines() - font_s) > 0.04f * font_s) {  // (the window's size changed: fonts at the new one)
+            font_s = ph / ui_lines();
             load_fonts(font_s);
             vk_imgui_fonts_rebuild();
         }
@@ -1257,8 +1517,9 @@ extern "C" const char *fast_launcher_run(const char *root) {
         }
         ImGui::NewFrame();
         ImVec2 ds = io.DisplaySize;
-        S = ds.y / 1080.0f;
-        if (ds.x / 1920.0f < S) S = ds.x / 1920.0f;  // (a narrow window)
+        S = ds.y / ui_lines();
+        float wide = phone_ui() ? 1400.0f : 1920.0f;
+        if (ds.x / wide < S) S = ds.x / wide;  // (a narrow window)
         g_hint.clear();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(ds);
@@ -1293,7 +1554,13 @@ extern "C" const char *fast_launcher_run(const char *root) {
         bool busy = g_build_state == BLD_RUNNING || g_import_state == IMP_RUNNING;
         bool want = false, quit = false;
         float bar_h = 110 * S;
-        if (screen == SCR_TITLE) {
+        if (screen == SCR_TITLE && phone_ui()) {
+            int act = title_phone(dl, ds, ready, busy);
+            if (act == 0) want = true;
+            else if (act == 1) screen = SCR_SETTINGS, page = ready ? P_DISPLAY : P_PLAY;
+            else if (act == 2 && g_upd_state == UPD_AVAILABLE) upd_start_install();
+            else if (act >= 2) quit = true;
+        } else if (screen == SCR_TITLE) {
             // One screen: the title, PLAY / SETTINGS / QUIT, and the state of the game files (user 2026-12-08)
             float x = 150 * S;
             text(F_big, C_TEXT, ImVec2(x, 130 * S), "FAST FUSION");
@@ -1339,7 +1606,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 dl->AddPolyline(t, 3, good, 0, 4 * S);
             } else dl->AddCircleFilled(ImVec2(x + 14 * S, sy + 14 * S), 7 * S, warn);
             text(F_body, ready ? good : warn, ImVec2(x + 44 * S, sy), ready ? "Game files ready." : busy ? "Setting up your game..." : "Game files needed.");
-            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Select your FAST Fusion 1.4 game files");
+            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Your own FAST Fusion dump, with its 1.4 update (.nup)");
             text(F_small, C_DIM, ImVec2(x + text_w(F_small, "FAST Fusion 1.4   ") + 40 * S, sy + 44 * S), ready ? "Nintendo Switch 2" : "");
             const char *ver = fast_version();
             text(F_body, C_TEXT, ImVec2(ds.x - 150 * S - text_w(F_body, ver), sy), ver);
@@ -1371,39 +1638,43 @@ extern "C" const char *fast_launcher_run(const char *root) {
             nav_begin(!any_popup && !cap_now && !hold_off);
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);  // (the focus list above, not ImGui's navigation)
             if (g_nav.tab) page = (page + g_nav.tab + P_N) % P_N;
-            if (g_nav.on || ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasGamepad) {  // (LB / RB beside the tabs)
+            if (!phone_ui() && (g_nav.on || ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasGamepad)) {  // (LB / RB beside the tabs)
                 text(F_small, C_DIM, ImVec2(30 * S, 34 * S + (66 * S - F_small->FontSize) * 0.5f), "LB");
                 text(F_small, C_DIM, ImVec2((80 + P_N * 290) * S, 34 * S + (66 * S - F_small->FontSize) * 0.5f), "RB");
             }
             for (int i = 0; i < P_N; i++) {
                 ImVec2 at((80 + i * 290) * S, 34 * S), sz(270 * S, 66 * S);
+                if (phone_ui()) {
+                    float step = (ds.x - 104*S) / P_N;
+                    at = ImVec2(58*S + i*step, 15*S);
+                    sz = ImVec2(step - 12*S, 84*S);
+                    dl->AddRectFilled(at, ImVec2(at.x+sz.x, at.y+sz.y), i == page ? C_ACC : C_BOX, 16*S);
+                }
                 ImGui::SetCursorScreenPos(at);
                 ImGui::PushID(i);
                 if (ImGui::InvisibleButton("tab", sz)) page = i;
                 bool hov = ImGui::IsItemHovered();
                 ImGui::PopID();
-                if (i == page) dl->AddRectFilled(ImVec2(at.x, at.y + sz.y - 5 * S), ImVec2(at.x + sz.x, at.y + sz.y), C_ACC);
-                else if (hov) dl->AddRectFilled(at, ImVec2(at.x + sz.x, at.y + sz.y), C_ROW);
-                float left = at.x + (sz.x - text_w(F_nav, k_pages[i]) - 38*S) * 0.5f;
-                ImU32 tc = i == page || hov ? C_TEXT : IM_COL32(170, 174, 186, 255);
-                fusion_icon(k_pages[i], ImVec2(left, at.y+17*S), 27*S, i == page ? C_ACC : tc);
-                text(F_nav, tc, ImVec2(left + 38*S, at.y + (sz.y - F_nav->FontSize)*0.5f - 3*S), k_pages[i]);
+                if (!phone_ui() && i == page) dl->AddRectFilled(ImVec2(at.x, at.y + sz.y - 5 * S), ImVec2(at.x + sz.x, at.y + sz.y), C_ACC);
+                else if (!phone_ui() && hov) dl->AddRectFilled(at, ImVec2(at.x + sz.x, at.y + sz.y), C_ROW);
+                text(F_nav, i == page || hov ? C_TEXT : IM_COL32(170, 174, 186, 255), ImVec2(at.x + (sz.x - text_w(F_nav, k_pages[i])) * 0.5f, at.y + (sz.y - F_nav->FontSize) * 0.5f - 3 * S), k_pages[i]);
             }
             dl->AddLine(ImVec2(0, 100 * S), ImVec2(ds.x, 100 * S), C_LINE);
             float x0 = 80 * S, y0 = 124 * S, w = ds.x - 160 * S, h = ds.y - y0 - bar_h - 10 * S;
+            if (phone_ui()) x0 = 58*S, w = ds.x - 116*S;
             if (page == P_PLAY) page_play(win, x0, y0, w, h);
             else page_settings(page, win, x0, y0, w, h);
             float by = ds.y - bar_h, bx = x0;
             dl->AddLine(ImVec2(0, by), ImVec2(ds.x, by), C_LINE);
-            if (flat_button("Reset this page", ImVec2(bx, by + 30 * S), ImVec2(230 * S, 50 * S))) reset_page(page, win);
+            if (flat_button(phone_ui() ? "Reset" : "Reset this page", ImVec2(bx, by + (phone_ui() ? 20 : 30) * S), ImVec2(230 * S, (phone_ui() ? 70 : 50) * S))) reset_page(page, win);
             bx += 246 * S;
             static Uint64 saved_at;
-            if (flat_button(saved_at && SDL_GetTicks() - saved_at < 1500 ? "Saved" : "Save settings", ImVec2(bx, by + 30 * S), ImVec2(210 * S, 50 * S)))
+            if (flat_button(saved_at && SDL_GetTicks() - saved_at < 1500 ? "Saved" : phone_ui() ? "Save" : "Save settings", ImVec2(bx, by + (phone_ui() ? 20 : 30) * S), ImVec2(210 * S, (phone_ui() ? 70 : 50) * S)))
                 settings_save(), saved_at = SDL_GetTicks();
             bx += 230 * S;
             ImVec2 psz(260 * S, 70 * S), pat(ds.x - 80 * S - psz.x, by + 20 * S);
             if (g_hint.empty() && g_nav.on) g_hint = "Up / Down: move     Left / Right: change     A: select     B: back     LB / RB: tabs";
-            if (!g_hint.empty()) {
+            if (!phone_ui() && !g_hint.empty()) {
                 ImGui::SetCursorScreenPos(ImVec2(bx, by + 28 * S));
                 ImGui::PushFont(F_small);
                 ImGui::PushStyleColor(ImGuiCol_Text, C_DIM);
@@ -1509,6 +1780,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
     ImGui::DestroyContext(ctx);
     ImGui::SetCurrentContext(prev_ctx);
     if (g_import_thread.joinable()) g_import_thread.join();
+    and_stop();  // (a game pack still being made: stopped - the game is starting)
     return g_root.c_str();
 }
 #endif

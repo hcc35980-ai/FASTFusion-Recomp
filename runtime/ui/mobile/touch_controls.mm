@@ -52,7 +52,7 @@ ImTextureID ui_game_icon(const char *name);  // runtime/ui/triforce_icons.mm
 enum { BTN_A = 0, BTN_B, BTN_X, BTN_Y, BTN_L = 6, BTN_R, BTN_ZL, BTN_ZR, BTN_PLUS, BTN_MINUS,
        BTN_LEFT, BTN_UP, BTN_RIGHT, BTN_DOWN };  // (input.c's bits)
 #define BIT(b) (1ull << (b))
-enum { C_STICK = 0, C_A, C_B, C_X, C_Y, C_L, C_R, C_ZL, C_ZR, C_PLUS, C_MINUS, C_MENU, C_START, C_EDIT, C_COUNT };
+enum { C_STICK = 0, C_A, C_B, C_X, C_Y, C_L, C_R, C_ZL, C_ZR, C_PLUS, C_MINUS, C_MENU, C_START, C_EDIT, C_GO, C_COUNT };  // (C_GO: FAST's START, L + R)
 static_assert(C_COUNT == TOUCH_NCTL, "settings.h TOUCH_NCTL");
 // (the ini names: settings.c's touch_control_name, this order)
 
@@ -67,7 +67,15 @@ static const uint32_t kShown[X_COUNT] = {
 };
 // (the editor: play's controls; the editor's own button while the setting shows it. ZL / ZR do nothing in the game:
 // never shown, their slots kept for the settings file)
-#define EDITABLE (kShown[X_PLAY] & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT)))
+// FAST (game_is_las false): the racer has no screens to tell apart here - every button the Switch has is on screen,
+// ZL / ZR too, in play's layout; none of Link's Awakening's item icons, title taps or save reads
+// FAST's two layouts, in the same places: its menus (every button, the stick a cursor stick, A / B the pedals read OK /
+// BACK) and a race (the stick a steering slider; gas, brake, boost, phase, jump, lean, camera, pause - its controller
+// layout: runtime/ui/fast_launcher.mm). X_RACE: FAST only, never an index into kShown.
+enum { X_RACE = X_COUNT };
+#define FAST_MENU (M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU) | M(C_EDIT) | M(C_GO))
+#define FAST_RACE (M(C_STICK) | M(C_A) | M(C_X) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_START) | M(C_MENU) | M(C_EDIT))
+#define EDITABLE ((game_is_las() ? kShown[X_PLAY] : FAST_MENU | FAST_RACE) & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT)))
 
 typedef struct {
     float x, y, r;       // centre and radius (round) / half height (pills: width 2.2 * r)
@@ -84,10 +92,26 @@ static std::atomic<uint64_t> g_buttons{0};
 static std::atomic<uint64_t> g_nav{0};     // presses made for a tap (the items cursor, the title's steps)
 static std::atomic<int32_t> g_lx{0}, g_ly{0};
 static std::atomic<int> g_ctx{X_PLAY};     // what the game shows, as of the last frame drawn
+static std::atomic<bool> g_race{false};    // FAST: a race is on (the stick steers, side to side only)
+static std::atomic<uint64_t> g_lean{0};    // FAST racing: ZL / ZR held by the steering slider's far ends
+extern "C" int fast_accel_ui(float *, uint64_t *);
+static bool throttle_locked() {
+    float progress;
+    uint64_t unlock_ms;
+    const int state = fast_accel_ui(&progress, &unlock_ms);
+    return state == 2 || state == 3;
+}
+extern "C" bool fast_in_race(void);        // runtime/hle/input.c
 static std::atomic<uint32_t> g_want{0};    // the controls on screen now (context and what Link has)
 static float g_stick_cx, g_stick_cy;       // where the stick's base is now (it follows the thumb's first touch)
 static float g_knob_x, g_knob_y;
-static bool g_menu_down, g_edit_down;
+static bool g_menu_down, g_edit_down, g_tools, g_gas_lock;
+static Control g_expand;
+#ifdef __ANDROID__
+extern "C" void android_touch_tick(void);
+#else
+static void android_touch_tick() {}
+#endif
 static double g_last_touch, g_last_pad;    // (SDL_GetTicks seconds) Auto: shown when a touch came after the pad's last use
 #define MAX_FINGERS 10
 static struct { SDL_FingerID id; int ctl; float dx, dy; } g_fingers[MAX_FINGERS];  // ctl -1 = free slot
@@ -110,6 +134,52 @@ static void defaults(float w, float h) {
     // (a tablet's screen is far taller than a thumb's reach: the layout a phone's size there, measured on an iPad)
     static const float device = plat_touch_tablet() ? 0.6f : 1.0f;
     float s = h * device * clampf(g_settings.touch_size, 0.6f, 1.6f);
+    if (!game_is_las()) {  // FAST: a racing layout, after the racing games' on phones - steer bottom left, pedals right
+        s = fminf(s, fminf(1.32f * h, w * 0.60f));
+        float cx = 0.35f * s, row = h * 0.71f;
+        // Right thumb cluster. Keep the inner column within reach on 4:3 tablets too.
+        float r = 0.059f * s, outer = w - 1.40f * r - 0.033f * h, inner = outer - 2.64f * r;
+        float low = h - 1.40f * r - 0.033f * h, high = low - 2.62f * r;
+        g_ctl[C_STICK] = {cx, row, 0.135f * s, 0, "", false};
+        g_ctl[C_ZL] = {0.135f * s, row - 0.236f * s, 0.060f * s, BIT(BTN_ZL), "ZL", false};
+        g_ctl[C_ZR] = {0.55f * s, row - 0.236f * s, 0.060f * s, BIT(BTN_ZR), "ZR", false};
+        g_ctl[C_A] = {outer, high, r, BIT(BTN_A), "A", false};
+        g_ctl[C_R] = {outer, low, 1.40f*r, BIT(BTN_R), "R", false};
+        g_ctl[C_L] = {inner, low - 0.26f*r, r, BIT(BTN_L), "L", false};
+        g_ctl[C_X] = {inner + 0.22f*r, high + 0.18f*r, r, BIT(BTN_X), "X", false};
+        g_ctl[C_B] = {inner - 2.25f*r, high + 0.35f*r, r, BIT(BTN_B), "B", false};
+        g_ctl[C_Y] = {inner - 2.25f*r, low, r, BIT(BTN_Y), "Y", false};
+        g_ctl[C_GO] = {w * 0.5f, h * 0.856f, 0.074f * s, BIT(BTN_L) | BIT(BTN_R), "START", true};
+        if (!g_editing && g_ctx.load() != X_RACE) {
+            // Selection screens use compact edge controls, independent of the racing grip.
+            const float unit = 1.25f * fminf(s, 1.15f*h);
+            float rad = 0.061f * unit, right = w - 1.72f*rad;
+            g_ctl[C_STICK] = {0.145f*unit, 0.795f*h, 0.112f*unit, 0, "", false};
+            g_ctl[C_A] = {right, 0.80f*h, rad, BIT(BTN_A), "A", false};
+            g_ctl[C_B] = {right - 2.35f*rad, 0.80f*h, rad, BIT(BTN_B), "B", false};
+            for (int j = 0; j < 4; j++) {
+                int id = j == 0 ? C_X : j == 1 ? C_Y : j == 2 ? C_R : C_L;
+                g_ctl[id].x = right - (j%2)*2.35f*rad;
+                g_ctl[id].y = 0.80f*h - (1+j/2)*2.22f*rad;
+                g_ctl[id].r = rad*0.88f;
+            }
+            g_ctl[C_GO].r = 0.056f * unit;
+            g_ctl[C_GO].y = h * 0.886f;
+        }
+        float mr = 0.047f * s;
+        float right = w - 1.8f * mr, ty = h * 0.217f, step = 2.45f * mr;
+        // Keep the arrow just inside rounded corners. Leave the full-size
+        // tool row below the race position, independent of the small icon.
+        float corner = fmaxf(0.034f*h, mr * 0.68f);
+        float inset = corner + 0.020f*h;
+        g_expand = {w - inset, inset, corner, 0, "", false};
+        g_ctl[C_PLUS] = {right-step, ty, mr, BIT(BTN_PLUS), "+", false};
+        g_ctl[C_MENU] = {right-2*step, ty, mr, 0, "", false};
+        g_ctl[C_EDIT] = {right-3*step, ty, mr, 0, "", false};
+        g_ctl[C_START] = {right-4*step, ty, mr, BIT(BTN_UP), "Camera", false};
+        g_ctl[C_MINUS] = {right-5*step, ty, mr, BIT(BTN_MINUS), "-", false};
+        return;
+    }
     float br = 0.074f * s, gap = 0.135f * s;  // face buttons: a diamond, A the largest
     float fx = w - 0.27f * s, fy = h - 0.30f * s;
     g_ctl[C_A] = {fx + gap, fy + 0.01f * s, br * 1.22f, BIT(BTN_A), "A", false};
@@ -139,6 +209,8 @@ static void layout(float w, float h) {
     g_w = w, g_h = h, g_size = g_settings.touch_size;
     defaults(w, h);
     for (int i = 0; i < C_COUNT; i++) {
+        if (!game_is_las() && !g_editing && g_ctx.load() != X_RACE &&
+            (i <= C_R || i == C_GO)) continue;
         bool moved = g_editing ? g_epos[i][0] >= 0 : g_settings.touch_moved[i];
         float px = g_editing ? g_epos[i][0] : g_settings.touch_pos[i][0], py = g_editing ? g_epos[i][1] : g_settings.touch_pos[i][1];
         float sc = g_editing ? g_escale[i] : g_settings.touch_scale[i];
@@ -157,27 +229,47 @@ extern "C" bool touch_visible(void) {
     if (g_editing) return true;
     if (g_settings.touch_mode == 2) return false;
     if (g_settings.touch_mode == 1) return true;
+#ifdef __ANDROID__
+    if (!game_is_las()) return !input_gamepad_connected();
+#endif
     // Auto: while no controller is in use - a touch after its last button or stick brings them back (a phone has a
     // touch screen: not asked, SDL may list it only from its first touch on)
     return !input_gamepad_connected() || g_last_touch > g_last_pad;
 }
 
-// input.c: a controller was connected or used - Auto hides the controls until the next touch
+static void clear_phone_touch();
+// Keep Auto hidden for the whole connection, including after accidental taps.
 extern "C" void touch_pad_used(void) {
+#ifdef __ANDROID__
+    if (!game_is_las()) {
+        if (!g_editing && g_settings.touch_mode == 0 && input_gamepad_connected()) clear_phone_touch();
+        return;
+    }
+#endif
     g_last_pad = now_s();
     if (g_last_touch >= g_last_pad) g_last_touch = 0;
 }
 
 static bool inside(const Control &c, float x, float y, float slack) {
-    if (c.pill) return fabsf(x - c.x) <= c.r * 2.2f * slack && fabsf(y - c.y) <= c.r * 1.2f * slack;
+    if (c.pill) return fabsf(x - c.x) <= c.r * (c.bits & BIT(BTN_L) ? 2.6f : 2.2f) * slack && fabsf(y - c.y) <= c.r * 1.2f * slack;
     float dx = x - c.x, dy = y - c.y, r = c.r * slack;
     return dx * dx + dy * dy <= r * r;
 }
 
 // The control under (x, y): buttons get a generous slack (thumbs miss), the stick takes the lower left quarter
 static int hit(float x, float y) {
+    // A visible button beats a neighbour's enlarged hit area.
+    if (!game_is_las()) {
+        if (shown(C_GO) && inside(g_ctl[C_GO], x, y, 1.0f)) return C_GO;
+        for (int i = C_A; i < C_COUNT; i++)
+            if (shown(i) && inside(g_ctl[i], x, y, 1.0f)) return i;
+    }
     for (int i = C_A; i < C_COUNT; i++)
         if (shown(i) && inside(g_ctl[i], x, y, 1.3f)) return i;
+    if (shown(C_STICK) && g_race.load())  // (FAST racing: anywhere low on the left steers)
+        return x < g_w * 0.45f && y > g_h * 0.40f ? C_STICK : -1;
+    if (!game_is_las() && shown(C_STICK))
+        return inside(g_ctl[C_STICK], x, y, 1.24f) ? C_STICK : -1;
     if (shown(C_STICK) && g_settings.touch_stick_fixed)  // (fixed: its own circle, a little beyond its rim)
         return inside(g_ctl[C_STICK], x, y, 1.6f) ? C_STICK : -1;
     if (shown(C_STICK) && x < g_w * 0.42f && y > g_h * 0.30f) return C_STICK;
@@ -187,19 +279,64 @@ static int hit(float x, float y) {
 // A quick tap still reaches the game: a button let go before 80 ms stays pressed until then (the game reads its input
 // once a frame, every 33 ms at 30 fps - a tap shorter than that could fall between two reads)
 static double g_held_until[C_COUNT];
+// One thumb can keep the throttle down while moving to an action.
+static int gas_action[MAX_FINGERS];
+static uint64_t pad_direction;
+static double pad_until;
+static float layout_fade = 1;
+static double fade_start;
+static bool pad_down;
 static void recompute(void) {
     uint64_t b = 0;
     double t = now_s();
     for (int i = 0; i < MAX_FINGERS; i++) {
         int c = g_fingers[i].ctl;
         if (c > C_STICK && c < C_COUNT) b |= g_ctl[c].bits;
+        if (c == C_A && g_race.load() && gas_action[i]) b |= g_ctl[gas_action[i]].bits;
     }
     for (int c = C_A; c < C_COUNT; c++)
         if (t < g_held_until[c]) b |= g_ctl[c].bits;
+    if (!g_race.load() && (pad_down || t < pad_until)) b |= pad_direction;
+    if (g_race.load()) b |= g_lean.load() | (g_gas_lock ? BIT(BTN_A) : 0);
     g_buttons = b;
 }
 
 static void stick_to(float x, float y) {
+    if (!game_is_las() && !g_race.load()) {
+        const auto &pad = g_ctl[C_STICK];
+        float dx = x - pad.x, dy = y - pad.y;
+        uint64_t next = 0;
+        if (fmaxf(fabsf(dx),fabsf(dy)) > pad.r*0.22f && inside(pad,x,y,1.4f))
+            next = fabsf(dx) > fabsf(dy) ? BIT(dx < 0 ? BTN_LEFT : BTN_RIGHT) : BIT(dy < 0 ? BTN_UP : BTN_DOWN);
+        if (next != pad_direction || !pad_down) pad_until = now_s()+0.075;
+        pad_direction = next;
+        pad_down = true;
+        return;
+    }
+    if (g_race.load()) {  // FAST racing: a slider - how far left or right of its middle is how hard it steers
+        // Steering reaches full travel before the outer lean zones.
+        int mode = g_settings.touch_steer;
+        float hw = g_ctl[C_STICK].r * 2.1f, dx = clampf(x - g_stick_cx, -hw, hw);
+        g_knob_x = g_stick_cx + dx, g_knob_y = g_stick_cy;
+        float full = hw * clampf(0.56f * 100 / (float)(g_settings.slide_sens < 25 ? 25 : g_settings.slide_sens), 0.15f, 0.69f);
+        float nx = clampf(dx / full, -1, 1);
+        // Continuous central dead zone and a progressive response, without temporal lag.
+        float amount = clampf((fabsf(nx) - 0.075f) / 0.925f, 0, 1);
+        nx = copysignf(amount * (0.52f + 0.48f * amount), nx);
+        // Direct taps turn quickly, dragging toward centre allows fine corrections.
+        if (mode == 1) nx = copysignf(clampf((fabsf(dx) / hw - 0.06f) / 0.41f, 0, 1), dx);
+        if (mode == 2) {
+            g_lx = 0, g_ly = 0, g_lean = dx < 0 ? BIT(BTN_ZL) : BIT(BTN_ZR);
+            return;
+        }
+        g_lx = (int32_t)lrintf(nx * 32767), g_ly = 0;
+        const uint64_t lean = dx < 0 ? BIT(BTN_ZL) : BIT(BTN_ZR);
+        const float edge = g_lean.load() == lean ? 0.71f : 0.81f;
+        uint64_t next = fabsf(dx) < hw * edge ? 0 : lean;
+        if (next && next != g_lean.load() && g_settings.rumble) android_touch_tick();
+        g_lean = next;
+        return;
+    }
     float r = g_ctl[C_STICK].r, dx = x - g_stick_cx, dy = y - g_stick_cy, d = sqrtf(dx * dx + dy * dy);
     if (d > r) dx *= r / d, dy *= r / d;
     g_knob_x = g_stick_cx + dx, g_knob_y = g_stick_cy + dy;
@@ -227,22 +364,25 @@ static void stick_to(float x, float y) {
 // the stick taken / let go: the base comes to the thumb (kept on screen) - or stays where it is (Fixed)
 static void stick_down(float x, float y) {
     float r = g_ctl[C_STICK].r;
-    if (!g_settings.touch_stick_fixed)
+    if (game_is_las() && !g_settings.touch_stick_fixed && !g_race.load())
         // (a whole radius plus a thumb's width clear of the edges: a base at the rim left no room to push the knob out
         // that way)
         g_stick_cx = clampf(x, r * 1.45f, g_w * 0.42f), g_stick_cy = clampf(y, g_h * 0.30f + r * 0.5f, g_h - r * 1.45f);
     stick_to(x, y);
 }
 static void stick_up(void) {
-    g_lx = 0, g_ly = 0;
+    pad_down = false;
+    g_lx = 0, g_ly = 0, g_lean = 0;
     g_knob_x = g_stick_cx = g_ctl[C_STICK].x, g_knob_y = g_stick_cy = g_ctl[C_STICK].y;
 }
 
 static void release_all(void) {
+    pad_direction = 0; pad_until = 0; pad_down = false;
     for (int i = 0; i < MAX_FINGERS; i++) g_fingers[i].ctl = -1;
-    g_buttons = 0, g_lx = 0, g_ly = 0;
+    for (double &until : g_held_until) until = 0;
+    g_buttons = 0, g_lx = 0, g_ly = 0, g_lean = 0;
     g_knob_x = g_stick_cx = g_ctl[C_STICK].x, g_knob_y = g_stick_cy = g_ctl[C_STICK].y;
-    g_menu_down = false, g_edit_down = false;
+    g_menu_down = false, g_edit_down = false, g_gas_lock = false;
 }
 
 // Everything let go (the overlay menu opened: it takes the touches, the lifts included)
@@ -259,6 +399,13 @@ static int g_seq_n, g_seq_i;
 static double g_seq_until;
 static bool g_seq_pressing;
 static void seq_start(void) { g_seq_n = g_seq_i = 0, g_seq_until = 0, g_seq_pressing = false; }
+static void clear_phone_touch() {
+    std::lock_guard<std::mutex> l(g_lock);
+    release_all();
+    seq_start();
+    g_nav = 0;
+    g_tools = false;
+}
 static void seq_add(uint64_t bits, float on, float off) {
     if (g_seq_n < SEQ_MAX) g_seq[g_seq_n++] = {bits, on, off};
 }
@@ -401,7 +548,7 @@ extern "C" bool touch_preview_event(const SDL_Event *e) {
 }
 
 // ---- the editor
-extern "C" bool touch_edit_available(void) { return g_w > 0 && game_in_play(); }
+extern "C" bool touch_edit_available(void) { return g_w > 0 && (!game_is_las() || game_in_play()); }
 static void edit_begin(void) {  // (g_lock held)
     for (int i = 0; i < C_COUNT; i++) {
         g_epos[i][0] = g_settings.touch_moved[i] ? g_settings.touch_pos[i][0] : -1;
@@ -471,7 +618,9 @@ static bool edit_event(const SDL_Event *e, float x, float y, int slot) {
         }
         int c = -1;  // any control of the play screen, the hidden ones too (to show them again)
         for (int i = 0; i < C_COUNT && c < 0; i++)
-            if ((EDITABLE >> i & 1) && inside(g_ctl[i], x, y, i == C_STICK ? 1.0f : 1.2f)) c = i;
+            if ((EDITABLE >> i & 1) && (i == C_STICK && !game_is_las()
+                    ? fabsf(x - g_ctl[i].x) < 2.15f * g_ctl[i].r && fabsf(y - g_ctl[i].y) < g_ctl[i].r
+                    : inside(g_ctl[i], x, y, i == C_STICK ? 1.0f : 1.2f))) c = i;
         g_sel = c;
         if (c < 0) return true;
         for (int i = 0; i < MAX_FINGERS && slot < 0; i++) if (g_fingers[i].ctl < 0) slot = i;
@@ -504,6 +653,10 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
     if (g_editing) return edit_event(e, x, y, slot);
     if (menu_input_captured() || !touch_visible()) { release_all(); return false; }  // (the menu takes touches)
     if (e->type == SDL_EVENT_FINGER_DOWN) {
+        if (!game_is_las() && inside(g_expand, x, y, 1.65f)) {
+            g_tools = !g_tools;
+            return true;
+        }
         int c = hit(x, y);
         if (c < 0) {  // a tap on the game's own screen
             int ctx = g_ctx.load();
@@ -514,6 +667,11 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
         if (slot < 0) for (int i = 0; i < MAX_FINGERS && slot < 0; i++) if (g_fingers[i].ctl < 0) slot = i;
         if (slot < 0) return true;
         g_fingers[slot].id = e->tfinger.fingerID, g_fingers[slot].ctl = c;
+        gas_action[slot] = 0;
+        if (c == C_A && g_race.load()) {
+            g_fingers[slot].dy = y;
+            if (g_gas_lock) { g_gas_lock = false; if (g_settings.rumble) android_touch_tick(); }
+        }
         if (c > C_STICK) g_held_until[c] = now_s() + 0.08;
         if (g_ctx.load() == X_TITLE && c == C_B) g_file_picked = false;  // (B backs out of "load this file?")
         if (c == C_STICK) stick_down(x, y);
@@ -529,33 +687,141 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
     int c = g_fingers[slot].ctl;
     if (e->type == SDL_EVENT_FINGER_MOTION) {
         if (c == C_STICK) stick_to(x, y);
-        else if (c >= C_A && c <= C_Y) {  // sliding across the face buttons presses the one under the thumb
+        else if (c == C_A && g_race.load()) {
+            const Control &gas = g_ctl[C_A];
+            if (g_settings.auto_accel == 0 && !g_gas_lock && y < g_fingers[slot].dy - gas.r * 1.2f &&
+                y < gas.y - gas.r && fabsf(x - gas.x) < gas.r * 1.35f) {
+                g_gas_lock = true;
+                if (g_settings.rumble) android_touch_tick();
+            }
+            int target = 0;
+            for (int j : {C_R, C_X, C_L})
+                if (shown(j) && inside(g_ctl[j], x, y, 1.04f)) target = j;
+            if (target && gas_action[slot] != target) {
+                g_held_until[target] = now_s() + 0.08;
+            }
+            gas_action[slot] = target;
+        }
+        else if (c >= C_A && c <= C_Y && game_is_las()) {  // sliding across the face buttons presses the one under the thumb
             int n = hit(x, y);
             if (n >= C_A && n <= C_Y && n != c) g_fingers[slot].ctl = n, g_held_until[n] = now_s() + 0.08;
         }
         recompute();
         return true;
     }
-    // up / cancelled
     g_fingers[slot].ctl = -1;
-    if (c == C_STICK) stick_up();
+    if (c == C_STICK) { stick_up(); if (e->type != SDL_EVENT_FINGER_UP) pad_until = 0; }
     if (c == C_MENU && g_menu_down) {
         g_menu_down = false;
         if (e->type == SDL_EVENT_FINGER_UP) *toggle_menu = true;
     }
     if (c == C_EDIT && g_edit_down) {  // (let go on it: the layout editor, over the game)
         g_edit_down = false;
-        if (e->type == SDL_EVENT_FINGER_UP && game_in_play()) { edit_begin(); return true; }
+        if (e->type == SDL_EVENT_FINGER_UP && touch_edit_available()) { edit_begin(); return true; }
     }
     recompute();
     return true;
 }
 
 extern "C" uint64_t touch_buttons(void) { return g_editing ? 0 : g_buttons | g_nav; }
-extern "C" void touch_stick(int32_t *lx, int32_t *ly) { *lx = g_editing ? 0 : g_lx.load(), *ly = g_editing ? 0 : g_ly.load(); }
+// ---- tilt steering (FAST racing): the phone turned like a wheel. The accelerometer's reading at rest points up, in
+// the device's own axes (x its short side, y its long side, z out of the screen: SDL hands Android's on as they are);
+// held in landscape the short side carries it, and which way up says which landscape. The wheel's angle is how far
+// the long side has left the horizon - the same held upright or lying back.
+static std::atomic<float> g_tilt{0};  // the steering the tilt gives now, -1 .. 1 (drawn too)
+static std::atomic<bool> center_pending{false};
+extern "C" void touch_recenter(void) { center_pending = true; }
+static float tilt_steer(bool active) {
+    static SDL_Sensor *accel, *gyro;
+    static bool tried;
+    static float side = 1, smooth, filtered, center;
+    static uint64_t last;
+    static int previous = -1;
+    const bool use_gyro = g_settings.gyro_steer;
+    const int motion_mode = g_settings.touch_steer + (use_gyro ? 4 : 0);
+    if (!active) {
+        if (gyro) SDL_CloseSensor(gyro);
+        if (accel) SDL_CloseSensor(accel);
+        gyro = accel = nullptr;
+        tried = false;
+        last = 0;
+        return 0;
+    }
+    if (!tried || previous != motion_mode) {
+        tried = true;
+        if (previous != motion_mode) center = 0;
+        previous = motion_mode;
+        last = 0;
+        if (!use_gyro && gyro) { SDL_CloseSensor(gyro); gyro = nullptr; }
+        if (SDL_WasInit(SDL_INIT_SENSOR) || SDL_InitSubSystem(SDL_INIT_SENSOR)) {
+            int n = 0;
+            SDL_SensorID *ids = SDL_GetSensors(&n);
+            for (int i = 0; ids && i < n; i++) {
+                const auto type = SDL_GetSensorTypeForID(ids[i]);
+                if (!accel && type == SDL_SENSOR_ACCEL) accel = SDL_OpenSensor(ids[i]);
+                if (use_gyro && !gyro && type == SDL_SENSOR_GYRO) gyro = SDL_OpenSensor(ids[i]);
+            }
+            SDL_free(ids);
+        }
+        LOG("[touch] motion accel=%d gyro=%d mode=%d\n", !!accel, !!gyro, previous);
+    }
+    float d[3], rate[3];
+    if (!accel || !SDL_GetSensorData(accel, d, 3)) return 0;
+    const float across = hypotf(d[0], d[2]);
+    if (across < 0.1f) return 0;
+    const float old_side = side;
+    if (fabsf(d[0]) > 3.0f) side = d[0] > 0 ? 1.0f : -1.0f;
+    const float measured = atan2f(side * d[1], across) * 57.29578f;
+    const uint64_t now = SDL_GetTicksNS();
+    const float dt = (now - last) * 1e-9f;
+    const bool reset = !last || dt > 0.15f || old_side != side;
+    last = now;
+    if (!reset && use_gyro && gyro && SDL_GetSensorData(gyro, rate, 3)) {
+        // Project angular velocity onto the wheel axis even when the phone is reclined.
+        const float speed = side * (rate[0]*d[2] - rate[2]*d[0]) / across;
+        filtered += speed * 57.29578f * dt;
+        filtered += (measured - filtered) * (1 - expf(-dt / 0.32f));
+    } else filtered = measured;
+    if (reset) smooth = 0;
+    if (center_pending.exchange(false)) {
+        center = filtered = measured;
+        smooth = 0;
+        LOG("[touch] wheel centered\n");
+    }
+    float deg = filtered - center;
+    if (g_settings.tilt_invert) deg = -deg;
+    // (sensitivity 100: full steering at 22 degrees; 200 at 11, 50 at 44 - never closer than 3 past the dead zone)
+    float dead = (float)g_settings.tilt_dead, range = fmaxf(22.0f * 100 / (float)(g_settings.tilt_sens < 25 ? 25 : g_settings.tilt_sens), dead + 3);
+    float v = fabsf(deg) <= dead ? 0 : clampf((fabsf(deg) - dead) / (range - dead), 0, 1) * (deg < 0 ? -1.0f : 1.0f);
+    smooth += (v - smooth) * (use_gyro ? 1 - expf(-dt / 0.025f) : 0.35f);
+    return smooth;
+}
+
+extern "C" void touch_stick(int32_t *lx, int32_t *ly) {
+    *lx = g_editing ? 0 : g_lx.load(), *ly = g_editing ? 0 : g_ly.load();
+    if (!g_editing && g_race.load() && (g_settings.gyro_steer || g_settings.touch_steer >= 2) && touch_visible()) {
+        const float manual = *lx / 32767.0f;
+        // Keep full thumb authority even if the phone is tilted the other way.
+        const float weight = g_settings.gyro_steer ? 1 - fabsf(manual) : 1;
+        *lx = (int32_t)lrintf(clampf(manual + weight * g_tilt.load(), -1, 1) * 32767);
+    }
+
+}
 
 // ---- what the game shows, what Link has
+extern "C" uint64_t g_fusion_countdown_ms, g_fast_race_ms[3];
+static uint64_t last_flyover_ms;
 static int context(void) {
+    if (!game_is_las()) {
+        // The sign is drawn before the lap timer. Keep one racing layout
+        // across the gaps between digits, right through the first HUD frame.
+        const bool countdown = g_fusion_countdown_ms && SDL_GetTicks() - g_fusion_countdown_ms < 1200;
+        // Bridge the camera cut from the flyover to the first countdown digit.
+        const uint64_t now = SDL_GetTicks();
+        const bool grid = last_flyover_ms && now - last_flyover_ms < 5000 &&
+                          g_fast_race_ms[1] && g_fast_race_ms[1] >= last_flyover_ms;
+        return countdown || grid || fast_in_race() ? X_RACE : X_PLAY;
+    }  // (FAST: its menus or a race)
     if (!game_in_play()) return X_TITLE;
     if (inventory_items_cursor() >= 0) return X_ITEMS;
     // (the Map and System pages, and the turn between pages: the menu's buttons - L / R turn pages, their letters)
@@ -574,7 +840,39 @@ static const char *slot_icon(int slot) {
 
 static uint32_t g_items_word, g_upgrades;  // (the live save's: the items owned; the upgrades, the Mirror Shield bit 1)
 static int g_slot_x, g_slot_y;  // (0 / 1, the sword's and shield's slots, never sit on X / Y: an empty one reads 0)
+extern "C" bool fast_title_showing(void);
+extern "C" uint64_t g_fusion_track_view_ms, g_fusion_intro_ms;
+extern "C" bool game_is_fusion(void);
+// The flyover uses its own overlay atlas. The countdown and race HUD
+// also sample the track view, so that view alone must never enable Skip.
+static bool track_flyover(bool race, bool title) {
+    if (!game_is_fusion() || race || title) return false;
+    const uint64_t now = SDL_GetTicks();
+    return g_fusion_intro_ms && now - g_fusion_intro_ms < 250 &&
+           g_fusion_track_view_ms && now - g_fusion_track_view_ms < 250;
+}
 static uint32_t wanted(int ctx) {
+    if (!game_is_las()) {
+        const bool title = ctx != X_RACE && fast_title_showing();
+        const bool preview = track_flyover(ctx == X_RACE, title);
+        uint32_t mask = ctx == X_RACE ? FAST_RACE : (FAST_MENU & ~M(C_GO));
+        if (title || fast_in_race()) last_flyover_ms = 0;
+        else if (preview) last_flyover_ms = SDL_GetTicks();
+        else if (ctx != X_RACE && last_flyover_ms && SDL_GetTicks() - last_flyover_ms < 5000)
+            mask = M(C_MENU);
+        if (title || preview) mask = M(C_GO) | M(C_MENU);
+        const uint64_t pair = preview ? BIT(BTN_ZL) | BIT(BTN_ZR) : BIT(BTN_L) | BIT(BTN_R);
+        g_ctl[C_GO].label = preview ? "SKIP" : "START";
+        if (g_ctl[C_GO].bits != pair || ((g_want.load() ^ mask) & M(C_GO))) {
+            g_held_until[C_GO] = 0;
+            release_all();
+            g_ctl[C_GO].bits = pair;
+        }
+        if (ctx != X_RACE && !g_tools) mask &= ~(M(C_X)|M(C_Y)|M(C_L)|M(C_R));
+        if (!g_tools) mask &= ~(M(C_PLUS)|M(C_MENU)|M(C_EDIT)|M(C_START)|M(C_MINUS));
+        if (!g_settings.touch_edit_button) mask &= ~M(C_EDIT);
+        return mask;
+    }
     uint32_t m = kShown[ctx] & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT));
     if (ctx == X_PLAY || ctx == X_ITEMS) {  // (the items page too: X / Y show what's just been equipped)
         g_items_word = LD32(GA(LIVE_SAVE) + 0x5568), g_upgrades = LD8(GA(LIVE_SAVE) + 0x555C);
@@ -584,6 +882,7 @@ static uint32_t wanted(int ctx) {
 }
 
 static const char *icon_of(int ctx, int i) {
+    if (!game_is_las()) return NULL;  // (FAST: the buttons' letters)
     if (ctx == X_PLAY || ctx == X_ITEMS) {
         // (B, R, L: the sword, the shield - the Mirror Shield once he has it - and the Pegasus Boots; the letter until
         // Link has the item, or after a Like Like eats the shield)
@@ -603,7 +902,18 @@ static const char *hint(int ctx, int i) {
 }
 
 // ---- drawing: bubbles
-static ImU32 col(int r, int g, int b, float a) { return IM_COL32(r, g, b, (int)clampf(a * 255, 0, 255)); }
+static ImU32 col(int r, int g, int b, float a) {
+#ifdef __ANDROID__
+    // Dim the overlay ink independently of the scene and opacity slider.
+    if (!game_is_las() && !g_editing) {
+        a *= layout_fade;
+        r = (r * 3 + 2) / 4;
+        g = (g * 3 + 2) / 4;
+        b = (b * 3 + 2) / 4;
+    }
+#endif
+    return IM_COL32(r, g, b, (int)clampf(a * 255, 0, 255));
+}
 
 // a glossy bubble: a translucent body, a lighter top, a bright rim
 static void bubble(ImDrawList *dl, ImVec2 c, float r, bool on, bool teal, float a, float th, bool sel) {
@@ -763,6 +1073,201 @@ static void label_text(ImDrawList *dl, ImFont *font, float fs, ImVec2 c, const c
     if (bold) dl->AddText(font, fs, ImVec2(p.x + fs * 0.04f, p.y), colr, t);  // (a heavier stroke: the letters on bubbles)
 }
 
+// ---- FAST's look: dark glass with white line icons (the racing games' on phones), lit in FAST's pink when pressed
+static const int kPink[3] = {236, 24, 132};
+static void fast_glass(ImDrawList *dl, ImVec2 c, float r, bool on, ImU32 lit, float a, float th, bool sel) {
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.06f), r * 1.03f, col(0, 0, 0, 0.30f * a), 48);
+    dl->AddCircleFilled(c, r, on ? lit : col(14, 16, 24, 0.55f * a), 48);
+    dl->AddCircle(c, r, sel ? col(236, 194, 84, 1) : col(255, 255, 255, (on ? 1.0f : 0.80f) * a), 48, (sel ? 5.0f : 3.0f) * th);
+}
+static void chevron(ImDrawList *dl, ImVec2 c, float u, float ang, ImU32 ink, float lw) {  // (pointing along ang)
+    float ca = cosf(ang), sa = sinf(ang), bx = -ca * u * 0.45f, by = -sa * u * 0.45f, px = -sa * u, py = ca * u;
+    ImVec2 pts[3] = {{c.x + bx + px, c.y + by + py}, {c.x + ca * u * 0.45f, c.y + sa * u * 0.45f}, {c.x + bx - px, c.y + by - py}};
+    dl->AddPolyline(pts, 3, ink, 0, lw);
+}
+static void arrow_head(ImDrawList *dl, ImVec2 tip, float ang, float sz, ImU32 ink) {
+    float ca = cosf(ang), sa = sinf(ang);
+    dl->AddTriangleFilled(ImVec2(tip.x + ca * sz, tip.y + sa * sz), ImVec2(tip.x - sa * sz * 0.8f, tip.y + ca * sz * 0.8f),
+                          ImVec2(tip.x + sa * sz * 0.8f, tip.y - ca * sz * 0.8f), ink);
+}
+
+// One of FAST's controls (not the stick): race - its action's icon and name; menus - the icon and the Switch letter
+static void fast_control(ImDrawList *dl, ImFont *font, int i, const Control &c, bool on, bool sel, float a, float th, bool race) {
+    a = fmaxf(a, 0.15f);
+    ImU32 ink = col(255, 255, 255, fmaxf(a, 0.92f)), lit = col(kPink[0], kPink[1], kPink[2], 0.85f);
+    float lw = fmaxf(c.r * 0.075f, 2.5f * th);
+    if (i == C_GO) {  // START (L + R): a pill
+        float hw = c.r * (c.bits & BIT(BTN_L) ? 2.6f : 2.2f), hh = c.r;
+        ImVec2 p0(c.x - hw, c.y - hh), p1(c.x + hw, c.y + hh);
+        dl->AddRectFilled(ImVec2(p0.x, p0.y + hh * 0.12f), ImVec2(p1.x, p1.y + hh * 0.14f), col(0, 0, 0, 0.30f * a), hh);
+        dl->AddRectFilled(p0, p1, on ? lit : col(kPink[0], kPink[1], kPink[2], 1.0f), hh);
+        dl->AddRect(p0, p1, sel ? col(236, 194, 84, 1) : col(255, 255, 255, 0.90f * a), hh, 0, (sel ? 5.0f : 3.0f) * th);
+        label_text(dl, font, c.r * 0.62f, ImVec2(c.x, c.y), c.label, ink, true, true);
+        return;
+    }
+    if (!race && (i == C_X || i == C_Y || i == C_R || i == C_L)) {
+        fast_glass(dl, ImVec2(c.x,c.y), c.r, on, lit, a, th, sel);
+        label_text(dl,font,c.r*0.72f,ImVec2(c.x,c.y),c.label,ink,true,true);
+        return;
+    }
+    if (!race && (i == C_A || i == C_B)) {
+        const bool ok = i == C_A;
+        fast_glass(dl, ImVec2(c.x, c.y), c.r, on, lit, a, th, sel);
+        label_text(dl, font, c.r * (ok ? 0.46f : 0.44f), ImVec2(c.x, c.y), ok ? "OK" : "BACK", ink, true, true);
+        return;
+    }
+    bool gas_locked = i == C_A && race && (g_gas_lock || throttle_locked());
+    if (i == C_A) lit = col(40, 196, 110, 0.88f);  // (gas: green while held)
+    if (i == C_R) lit = col(255, 145, 32, 0.92f);
+    if (i == C_X) lit = col(46, 152, 255, 0.92f);
+    // The map runs behind Jump on wide phones. Leave its route visible through the idle button.
+    if (race && i == C_L && !on && !sel)
+        dl->AddCircleFilled(ImVec2(c.x, c.y), c.r, col(14,16,24,0.18f*a), 48);
+    else fast_glass(dl, ImVec2(c.x, c.y), c.r, on || gas_locked, lit, a, th, sel);
+    if (race && (i == C_A || i == C_R || i == C_X || i == C_L))
+        dl->AddCircle(ImVec2(c.x, c.y), c.r * 0.95f, lit, 48, th * (on ? 6.0f : 3.0f));
+    const char *cap = NULL;  // (the name under the icon: big buttons only)
+    float u = c.r * 0.42f, cy = c.y - c.r * 0.12f;
+    ImVec2 m(c.x, cy);
+    switch (i) {
+    case C_A:  // gas in the round layout
+        chevron(dl, ImVec2(c.x, cy), u * 1.15f, -1.5708f, ink, lw * 1.2f);
+        if (race && !gas_locked)
+            label_text(dl, font, c.r * 0.31f, ImVec2(fminf(c.x, g_w - 2.35f*c.r), c.y - c.r*1.38f),
+                       g_settings.auto_accel == 1 ? "HOLD TO LOCK" : "SLIDE UP TO LOCK", ink, true, true);
+        if (gas_locked) dl->AddCircle(ImVec2(c.x, c.y), c.r + 5 * th, col(40, 196, 110, 1), 48, 4 * th);
+        cap = race ? (gas_locked ? "LOCKED" : "GAS") : "A  OK";
+        break;
+    case C_R:  // boost: two chevrons up
+        chevron(dl, ImVec2(c.x, cy + u * 0.30f), u * 0.95f, -1.5708f, ink, lw);
+        chevron(dl, ImVec2(c.x, cy - u * 0.30f), u * 0.95f, -1.5708f, ink, lw);
+        cap = race ? "BOOST" : "R";
+        break;
+    case C_X: {  // switch phase: two arrows chasing round
+        float rr = u * 0.85f;
+        dl->PathArcTo(m, rr, 3.40f, 5.90f, 20), dl->PathStroke(ink, 0, lw);
+        dl->PathArcTo(m, rr, 0.26f, 2.76f, 20), dl->PathStroke(ink, 0, lw);
+        arrow_head(dl, ImVec2(m.x + cosf(5.90f) * rr, m.y + sinf(5.90f) * rr), 5.90f + 1.5708f, u * 0.38f, ink);
+        arrow_head(dl, ImVec2(m.x + cosf(2.76f) * rr, m.y + sinf(2.76f) * rr), 2.76f + 1.5708f, u * 0.38f, ink);
+        cap = race ? "SWITCH" : "X";
+        break;
+    }
+    case C_L:  // jump: an arrow up off a line
+        dl->AddLine(ImVec2(c.x, cy + u * 0.55f), ImVec2(c.x, cy - u * 0.35f), ink, lw);
+        arrow_head(dl, ImVec2(c.x, cy - u * 0.30f), -1.5708f, u * 0.42f, ink);
+        dl->AddLine(ImVec2(c.x - u * 0.8f, cy + u * 0.85f), ImVec2(c.x + u * 0.8f, cy + u * 0.85f), ink, lw);
+        cap = race ? "JUMP" : "L";
+        break;
+    case C_ZL: case C_ZR: {  // lean: two chevrons that way
+        float ang = i == C_ZL ? 3.14159265f : 0, d = i == C_ZL ? -1.0f : 1.0f;
+        chevron(dl, ImVec2(c.x - d * u * 0.30f, cy), u * 0.85f, ang, ink, lw);
+        chevron(dl, ImVec2(c.x + d * u * 0.30f, cy), u * 0.85f, ang, ink, lw);
+        cap = race ? "LEAN" : i == C_ZL ? "ZL" : "ZR";
+        break;
+    }
+    case C_PLUS:  // pause: two bars
+        dl->AddRectFilled(ImVec2(c.x - u * 0.55f, c.y - u * 0.65f), ImVec2(c.x - u * 0.15f, c.y + u * 0.65f), ink, u * 0.08f);
+        dl->AddRectFilled(ImVec2(c.x + u * 0.15f, c.y - u * 0.65f), ImVec2(c.x + u * 0.55f, c.y + u * 0.65f), ink, u * 0.08f);
+        return;
+    case C_START: {  // camera (change view)
+        ImVec2 b0(c.x - u * 0.85f, c.y - u * 0.45f), b1(c.x + u * 0.85f, c.y + u * 0.6f);
+        dl->AddRectFilled(ImVec2(c.x - u * 0.35f, c.y - u * 0.70f), ImVec2(c.x + u * 0.25f, c.y - u * 0.35f), ink, u * 0.08f);
+        dl->AddRect(b0, b1, ink, u * 0.15f, 0, lw);
+        dl->AddCircle(ImVec2(c.x, c.y + u * 0.07f), u * 0.33f, ink, 24, lw);
+        return;
+    }
+    case C_MINUS:
+        dl->AddLine(ImVec2(c.x - u * 0.6f, c.y), ImVec2(c.x + u * 0.6f, c.y), ink, lw * 1.2f);
+        return;
+    default:  // Y (FAST's menus): its letter
+        label_text(dl, font, c.r * 0.95f, ImVec2(c.x, c.y), c.label, ink, true, true);
+        return;
+    }
+    if (cap) label_text(dl, font, c.r * (strlen(cap) > 2 ? 0.30f : 0.38f), ImVec2(c.x, c.y + c.r * 0.58f), cap, ink, true, true);
+}
+
+// FAST's stick: racing (and in the editor) a steering slider with chevrons each way, the knob where the thumb is and
+// that side lit; in its menus a ring with a knob
+static void fast_stick(ImDrawList *dl, ImVec2 c, float r, ImVec2 knob, bool slider, float a, float th, bool sel) {
+    a = fmaxf(a, 0.15f);
+    ImU32 rim = sel ? col(236, 194, 84, 1) : col(255, 255, 255, 0.80f * a), body = col(14, 16, 24, 0.55f * a);
+    float lw = (sel ? 5.0f : 3.0f) * th;
+    if (!slider) {
+        const int keys[] = {BTN_RIGHT, BTN_DOWN, BTN_LEFT, BTN_UP};
+        const uint64_t bits = g_buttons.load();
+        for (int k = 0; k < 4; ++k) {
+            const float angle = k * 1.5707963f;
+            ImVec2 mid(c.x + cosf(angle)*r*0.72f, c.y + sinf(angle)*r*0.72f);
+            bool down = (bits & BIT(keys[k])) != 0;
+            float side = 0.34f*r;
+            ImVec2 lo(mid.x-side,mid.y-side), hi(mid.x+side,mid.y+side);
+            dl->AddRectFilled(lo,hi,down ? col(236,24,132,0.9f) : col(12,15,23,0.32f+a*0.38f),side*0.5f);
+            dl->AddRect(lo,hi,rim,side*0.5f,0,lw);
+            chevron(dl,mid,side*0.50f,angle,col(255,255,255,0.97f),lw*1.6f);
+        }
+        return;
+    }
+    int mode = g_settings.touch_steer;
+    float hw = r * 2.1f, hh = r * 0.42f, steer = clampf((knob.x - c.x) / (hw * 0.56f), -1, 1);
+    float tilt = g_tilt.load();
+    if (mode == 1) steer = fabsf(knob.x - c.x) < hw * 0.06f ? 0 : knob.x < c.x ? -1.0f : 1.0f;
+    if (mode == 2) steer = tilt, knob.x = c.x + (fabsf(knob.x - c.x) < 1 ? 0 : knob.x < c.x ? -hw * 0.85f : hw * 0.85f);
+    if (mode == 1) {
+        for (int side : {-1, 1}) {
+            bool pressed = steer * side > 0;
+            ImVec2 mid(c.x + side * hw * 0.51f, c.y);
+            float radius = r * 0.072f / 0.135f;
+            bool leaning = (g_lean.load() & (side < 0 ? BIT(BTN_ZL) : BIT(BTN_ZR))) != 0;
+            fast_glass(dl, mid, radius, pressed, col(221,16,112,0.82f), a, th, false);
+            float angle = side < 0 ? 3.14159f : 0;
+            for (int j : {-1, 1})
+                chevron(dl, ImVec2(mid.x + j * radius * 0.2f, mid.y), radius * 0.45f,
+                        angle, col(255,255,255,0.95f), lw * 1.6f);
+            ImVec2 edge(c.x + side * hw * 0.89f, c.y);
+            if (leaning) dl->AddCircleFilled(edge, radius*0.48f, col(221,16,112,0.9f));
+            label_text(dl, ImGui::GetFont(), radius*0.39f, edge, side < 0 ? "LT" : "RT",
+                       col(255,255,255,leaning ? 1.f : 0.7f), true, true);
+        }
+        return;
+    }
+    ImVec2 p0(c.x - hw, c.y - hh), p1(c.x + hw, c.y + hh);
+    for (int side = -1; side <= 1; side += 2) {  // the lean circles at the ends: reach one and the ship leans that way
+        ImVec2 lc(c.x + side * hw * 0.85f, c.y);
+        bool on = (g_lean.load() & (side < 0 ? BIT(BTN_ZL) : BIT(BTN_ZR))) != 0;
+        float lr = hh * 1.20f;
+        dl->AddCircleFilled(ImVec2(lc.x, lc.y + lr * 0.06f), lr * 1.03f, col(0, 0, 0, 0.30f * a), 40);
+        dl->AddCircleFilled(lc, lr, on ? col(kPink[0], kPink[1], kPink[2], 0.85f) : body, 40);
+        dl->AddCircle(lc, lr, rim, 40, lw);
+        label_text(dl, ImGui::GetFont(), lr * 0.42f, ImVec2(lc.x, lc.y + lr * 0.55f), "LEAN", col(255, 255, 255, 0.95f), true, true);
+    }
+    hw *= 0.70f;  // (the bar: the steering part, between the circles)
+    p0 = ImVec2(c.x - hw, c.y - hh), p1 = ImVec2(c.x + hw, c.y + hh);
+    dl->AddRectFilled(ImVec2(p0.x, p0.y + hh * 0.12f), ImVec2(p1.x, p1.y + hh * 0.14f), col(0, 0, 0, 0.30f * a), hh);
+    dl->AddRectFilled(p0, p1, body, hh);
+    // (Buttons: the half pressed; Tilt: as far as the phone is turned)
+    float lit = mode == 0 ? clampf(knob.x, p0.x, p1.x) : mode == 3 ? clampf(knob.x + tilt * hw * 0.56f, p0.x, p1.x) : c.x + steer * hw;
+    if (fabsf(lit - c.x) > hw * 0.02f)  // (the side steered toward, lit as far as the thumb)
+        dl->AddRectFilled(ImVec2(fminf(c.x, lit), p0.y), ImVec2(fmaxf(c.x, lit), p1.y), col(kPink[0], kPink[1], kPink[2], 0.55f), hh);
+    dl->AddRect(p0, p1, rim, hh, 0, lw);
+    for (int side = -1; side <= 1; side += 2)
+        for (int k = 0; k < 3; k++) {
+            float x = c.x + side * hw * (0.32f + k * 0.22f);
+            bool on = side * steer > 0.2f + k * 0.27f;
+            chevron(dl, ImVec2(x, c.y), hh * 0.55f, side < 0 ? 3.14159265f : 0, col(255, 255, 255, (on ? 1.0f : 0.55f) * a), 3.2f * th);
+        }
+    if (mode == 1) {  // (Buttons: no knob - a line down the middle parts the two)
+        dl->AddLine(ImVec2(c.x, p0.y), ImVec2(c.x, p1.y), rim, lw);
+        return;
+    }
+    if (mode == 2) {  // (Tilt: the word, and a mark where the tilt steers to)
+        label_text(dl, ImGui::GetFont(), hh * 0.50f, ImVec2(c.x, c.y - hh * 1.55f), "TILT TO STEER", col(255, 255, 255, 0.90f), true, true);
+        knob.x = c.x + steer * hw * 0.92f;
+    }
+    float kw = hh * 0.55f;  // the knob: an upright pill where the thumb is
+    dl->AddRectFilled(ImVec2(knob.x - kw, c.y - hh * 1.15f), ImVec2(knob.x + kw, c.y + hh * 1.15f), col(255, 255, 255, 0.92f * a), kw);
+    dl->AddRect(ImVec2(knob.x - kw, c.y - hh * 1.15f), ImVec2(knob.x + kw, c.y + hh * 1.15f), col(0, 0, 0, 0.35f * a), kw, 0, 2 * th);
+}
+
 // Drawn over the game (the overlay menu's frame, before its windows)
 static std::atomic<bool> g_title_box{false};
 extern "C" bool touch_title_box(void) { return g_title_box.load(); }  // (menu.mm: its panel needs the pieces this frame)
@@ -778,9 +1283,18 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
     if (ctx != g_ctx.load()) {
         g_ctx = ctx;
         release_all();
+        if (!game_is_las()) {
+            g_tools = false;
+            fade_start = now_s();
+            layout(w,h);
+        }
     }
+    g_race = !g_editing && ctx == X_RACE;
+    g_tilt = tilt_steer(g_race.load() && (g_settings.gyro_steer || g_settings.touch_steer >= 2));
+    const uint32_t previous = g_want.load();
     g_want = g_editing ? EDITABLE : wanted(ctx);
-    if (g_editing) wanted(X_PLAY);  // (the icons)
+    if (!game_is_las() && !g_editing && ((previous ^ g_want.load()) & M(C_GO))) fade_start = now_s();
+    if (g_editing && game_is_las()) wanted(X_PLAY);  // (the icons)
     nav_tick();
     float a = clampf(g_settings.touch_opacity, 0.15f, 1.0f);
     uint64_t b = g_buttons | g_nav;
@@ -801,12 +1315,23 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
     float tt = th * 1.35f;  // (text: a third larger on a phone, as the menu's kUi)
     if (g_editing) dl->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), IM_COL32(0, 0, 0, 110));
     uint32_t want = g_want.load();
+    if (!game_is_las() && !g_editing) {
+        ImVec2 p(g_expand.x, g_expand.y);
+        fast_glass(dl, p, g_expand.r, g_tools, col(221,16,112,0.8f), a, th, false);
+        chevron(dl, p, g_expand.r * 0.48f, g_tools ? 0 : 3.14159f, col(255,255,255,0.95f), th*3.8f);
+    }
+    float fade = clampf((now_s()-fade_start)/(ctx == X_RACE ? 0.48 : 0.26),0,1);
+    layout_fade = fade*fade*(3-2*fade);
     for (int i = C_A; i < C_COUNT; i++) {
         if (!(want >> i & 1) || (!g_editing && hidden(i))) continue;
         float fa = a * (g_editing && hidden(i) ? 0.35f : 1.0f);  // (hidden: faint while editing)
         const Control &c = g_ctl[i];
         bool on = !g_editing && (((c.bits & b) && (c.bits & b) == c.bits) || (i == C_MENU && g_menu_down) || (i == C_EDIT && g_edit_down));
         bool sel = g_editing && i == g_sel;
+        if (!game_is_las() && i != C_MENU && i != C_EDIT) {  // (FAST: its own look)
+            fast_control(dl, font, i, c, on, sel, fa, th, ctx == X_RACE || g_editing);
+            continue;
+        }
         ImVec2 p(c.x, c.y);
         float r = on ? c.r * 0.95f : c.r;
         if (c.pill) {  // (Start: a teal pill)
@@ -816,8 +1341,9 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
             label_text(dl, font, c.r * 0.85f, p, "Start", col(255, 255, 255, fmaxf(fa, 0.8f)), true);
             continue;
         }
-        bool disc = slot_disc(dl, p, r, on, fa, th, sel);
-        if (!disc) bubble(dl, p, r, on, i == C_A, fa, th, sel);
+        bool disc = game_is_las() && slot_disc(dl, p, r, on, fa, th, sel);
+        if (!game_is_las()) fast_glass(dl, p, r, on, col(221,16,112,0.8f), fa, th, sel);
+        else if (!disc) bubble(dl, p, r, on, i == C_A, fa, th, sel);
         ImU32 ink = disc ? col(74, 52, 26, fmaxf(fa, 0.9f)) : col(255, 255, 255, fmaxf(fa, 0.85f));  // (on a disc: the game's brown)
         if (i == C_EDIT) {  // a pencil, tip down to the left
             float u = r * 0.55f, d = 0.7071f, wd = u * 0.24f;
@@ -882,11 +1408,13 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
         float sa = a * (g_editing && hidden(C_STICK) ? 0.35f : 1.0f);
         bool ssel = g_editing && g_sel == C_STICK;
         int32_t lx = g_editing ? 0 : g_lx.load(), ly = g_editing ? 0 : g_ly.load();
-        if (g_settings.touch_dpad) {
+        if (!game_is_las()) fast_stick(dl, sc, s.r, ImVec2(knob_x, knob_y), ctx == X_RACE || g_editing, sa, th, ssel);
+        else if (g_settings.touch_dpad) {
             if (!dpad_disc(dl, sc, s.r, lx, ly, sa, th, ssel)) dpad(dl, sc, s.r, lx, ly, sa, th, ssel);
         } else if (!compass_disc(dl, sc, s.r, ImVec2(knob_x, knob_y), sa, th, ssel))
             compass(dl, sc, s.r, ImVec2(knob_x, knob_y), sa, th, ssel);
     }
+    layout_fade = 1;
     if (g_editing) {  // the editor: the hint and Default / Cancel / Done at the top, - and + by the selected control
         // (in the menus' look: Baloo 2, brown pills edged in tan, Done in gold)
         ImU32 edge = col(200, 185, 126, 1), cream = col(255, 240, 216, 1), ink = col(74, 52, 26, 1);
@@ -939,3 +1467,6 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
     }
 }
 #endif  // PLAT_TOUCH
+
+// Component revision for offline build identification.
+extern "C" const char *fusion_touch_revision(void) { return "c764d0a8dd"; }

@@ -43,3 +43,21 @@ HLE_FUNC("_ZN2nn2os21SetDyingMessageRegionEmm", os_set_dying_message_region) { (
 
 // Switch 2 "aud:u" (system volume auto-tune): no such thing on the host.
 HLE_FUNC("_ZN2nn5audio40SetDeviceOutputVolumeAutoTuneModeEnabledEb", audio_set_auto_tune) { c->x[0] = 0; }
+
+// The engine's frame-rate switch (main 0x120ce0, user 2026-12-12: a steady 30 that plays at full speed): it asks the
+// display's refresh rate (nn::vi::RefreshRate, an int in Hz; 120 lets the game offer 120, anything else is taken as
+// 60) and, when its scripts ask for a rate below that, sets the layer to show a frame every so many vsyncs:
+// SetLayerExtendedSwapInterval(layer, 1, rate). The host display is treated as 60 Hz; the rate becomes the present
+// interval the frame limiter waits out (vulkan/device.c frame_limit), as nvnWindowSetPresentInterval's does.
+HLE_FUNC("_ZN2nn2vi30QueryDisplayCurrentRefreshRateEPNS0_11RefreshRateEPKNS0_7DisplayE", vi_query_refresh_rate) {
+    if (c->x[0]) *(int32_t *)(uintptr_t)c->x[0] = 60;
+    c->x[0] = 0;
+}
+HLE_FUNC("_ZN2nn2vi28SetLayerExtendedSwapIntervalEPNS0_5LayerEii", vi_set_layer_ext_swap_interval) {
+    extern int g_present_interval;
+    int rate = (int)c->x[2];
+    int iv = rate > 0 ? (60 + rate / 2) / rate : 1;
+    g_present_interval = iv < 1 ? 1 : iv > 4 ? 4 : iv;
+    LOG("[vi] layer swap interval: %d fps -> a frame every %d vsyncs\n", rate, g_present_interval);
+    c->x[0] = 0;
+}

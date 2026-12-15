@@ -60,7 +60,7 @@ NVN(nvnCommandBufferSetCommandMemoryCallbackEnabled) { (void)c; }
 static CmdRec *rec(Cpu *c, NvnCmdBuf *cb, uint32_t op, uint32_t extra) {
     uint32_t size = (uint32_t)((sizeof(CmdRec) + extra + 7) & ~7u);
     for (int tries = 0; !cb->mem || cb->used + size + JUMP_RESERVE > cb->size; tries++) {
-        if (!cb->callback || tries == 2) FATAL("nvn: out of command memory (need %u)\n", size);
+        if (!cb->callback || tries == 2) FATAL("nvn: out of command memory (need %u, op %u, used %llu of %llu, tries %d, callback %d)\n", size, op, (unsigned long long)cb->used, (unsigned long long)cb->size, tries, !!cb->callback);
         uint64_t saved[8];
         memcpy(saved, c->x, sizeof saved);
         c->x[0] = cb->guest;
@@ -100,7 +100,11 @@ static Snap snap(Cpu *c) {
 static CmdRec *record(Cpu *c, uint32_t op, uint32_t extra, Snap *s) {
     CmdRec *r = rec(c, cb_of(s->x[0]), op, extra);
     memcpy(r->x, s->x + 1, sizeof r->x);
-    memcpy(r->f, s->f, sizeof r->f);
+#ifdef __ANDROID__
+    _Static_assert(sizeof(CmdRec) == 64, "Android command record size");
+    if (op == CMD_SET_POLYGON_OFFSET || op == CMD_CLEAR_DEPTH_STENCIL)
+#endif
+        memcpy(r->f, s->f, sizeof r->f);
     return r;
 }
 // record with a copy of `len` bytes from the guest pointer in argument `arg`

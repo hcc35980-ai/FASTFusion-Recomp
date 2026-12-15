@@ -41,6 +41,9 @@ typedef struct NvnTexture {
     uint32_t pool_refs;  // texture pool entries that name it (cleared when it is finalized: runtime/nvn/objects.c)
     bool format_views;   // named through a view in a format the backend can only give with a flag (Metal: PixelFormatView)
     char label[64];
+#ifdef __ANDROID__
+    bool cropped_window;
+#endif
 } NvnTexture;
 
 // Also the guest's sampler builder contents (after its device pointer), so it has to stay small: the Switch 2
@@ -126,8 +129,17 @@ typedef struct {
 // One recorded command: header, the call's integer and float arguments, then copied data.
 typedef struct {
     uint32_t op, size;  // size includes the header, multiple of 8
+#ifdef __ANDROID__
+    // Chuoku Circuit records into a fixed 4 MiB chunk without a refill callback.
+    // The two commands with float operands use at most three integer slots.
+    union {
+        uint64_t x[7];
+        struct { uint64_t reserved[5]; float f[4]; };
+    };
+#else
     uint64_t x[7];      // x1..x7 of the call
     float f[4];         // s0..s3 of the call
+#endif
     uint8_t extra[];
 } CmdRec;
 

@@ -23,6 +23,26 @@ static jmethodID activity_method(JNIEnv *env, jobject act, const char *name, con
     return m;
 }
 
+void android_setup_active(bool active) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    if (!env || !act) return;
+    jmethodID method = activity_method(env, act, "setupActive", "(Z)V");
+    if (method) (*env)->CallVoidMethod(env, act, method, (jboolean)active);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+void android_touch_tick(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    if (!env || !act) return;
+    jmethodID method = activity_method(env, act, "touchTick", "()V");
+    if (method) (*env)->CallVoidMethod(env, act, method);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, act);
+}
+
 bool android_pick_folder(void (*done)(const char *uri)) {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject act = (jobject)SDL_GetAndroidActivity();
@@ -239,4 +259,22 @@ JNIEXPORT void JNICALL Java_com_lasrecomp_LASRecompActivity_nativePromptDone(JNI
     jbyte *b = (*env)->GetByteArrayElements(env, text, NULL);
     prompt_answer(serial, 1, (const char *)b, (size_t)n);
     (*env)->ReleaseByteArrayElements(env, text, b, JNI_ABORT);
+}
+
+// FAST: a file the system's picker gave (content://...), opened by the activity: its descriptor (the caller closes
+// it), -1 when it can't be opened. The game pack is read through /proc/self/fd/<fd> (runtime/androidimport.c).
+int android_open_uri(const char *uri) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    if (!env || !act) return -1;
+    jmethodID m = activity_method(env, act, "openUriFd", "(Ljava/lang/String;)I");
+    int fd = -1;
+    if (m) {
+        jstring ju = (*env)->NewStringUTF(env, uri);
+        fd = (*env)->CallIntMethod(env, act, m, ju);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), fd = -1;
+        (*env)->DeleteLocalRef(env, ju);
+    }
+    (*env)->DeleteLocalRef(env, act);
+    return fd;
 }

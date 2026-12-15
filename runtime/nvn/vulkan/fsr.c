@@ -27,12 +27,8 @@
 #include "fsr.h"
 #include "record.h"
 #ifndef _WIN32
-// The FidelityFX loader shipped separately for Windows is a DLL. Keep the
-// built-in temporal resolve on other platforms, including SteamOS.
-bool vk_fsr_enabled(void) { return false; }
-bool vk_fsr_available(void) { return false; }
-bool vk_fsr_upscale(VkCommandBuffer cb, const FsrIn *in) { return false; }
-#else
+#define __declspec(x)  // (ffx_api.h marks its entry points dllexport unconditionally; only Windows loads AMD's DLL)
+#endif
 #include "../../../third_party/ffx_sdk/api/include/ffx_api.h"
 #include "../../../third_party/ffx_sdk/upscalers/include/ffx_upscale.h"
 #include "../../../third_party/ffx_sdk/api/include/vk/ffx_api_vk.h"
@@ -140,35 +136,25 @@ static bool load(void) {
 #endif
 }
 
-// ---- the contexts and our images, one per render and output size, kept (FAST Fusion switches between its race view
-// and the results / replay view (3440x1440 and 1120x567 -> 3360x1701 on a 3440x1440 screen): each switch destroyed and
-// made a context - with a device wait, FSR's pipelines and (OptiScaler) DLSS's - a 1-1.5 s stall at the start of a
-// race. Up to FSR_SLOTS stay; the least recently used goes when another size comes.
-#define FSR_SLOTS 4
-typedef struct {
-    ffxContext ctx;
-    uint32_t rw, rh, ow, oh;
-    VkFormat ofmt;
-    VkImage zimg, oimg;
-    VmaAllocation zmem, omem;
-    VkBuffer zbuf;
-    VmaAllocation zbmem;
-    uint64_t used;
-} FsrSlot;
-static FsrSlot slots[FSR_SLOTS];
-static int cur = -1;  // the slot of the last dispatch
-static uint64_t use_clock;
+// ---- the context and our images, at one render and output size
+static ffxContext ctx;
+static uint32_t c_rw, c_rh, c_ow, c_oh;
+static VkFormat c_ofmt;
+static VkImage zimg, oimg;
+static VmaAllocation zmem, omem;
+static VkBuffer zbuf;
+static VmaAllocation zbmem;
 static int failed;
 
-static void drop(FsrSlot *c) {
-    if (c->ctx) {
-        vkDeviceWaitIdle(g_vk.dev);  // (rare: a fifth size; FSR's own resources go with the context)
-        A.destroy(&c->ctx, NULL);
-        c->ctx = NULL;
+static void drop(void) {
+    if (ctx) {
+        vkDeviceWaitIdle(g_vk.dev);  // (rare: a new size; FSR's own resources go with the context)
+        A.destroy(&ctx, NULL);
+        ctx = NULL;
     }
-    if (c->zimg) vk_defer_image(c->zimg, c->zmem), c->zimg = VK_NULL_HANDLE;
-    if (c->oimg) vk_defer_image(c->oimg, c->omem), c->oimg = VK_NULL_HANDLE;
-    if (c->zbuf) vmaDestroyBuffer(g_vk.vma, c->zbuf, c->zbmem), c->zbuf = VK_NULL_HANDLE;  // (after the wait above)
+    if (zimg) vk_defer_image(zimg, zmem), zimg = VK_NULL_HANDLE;
+    if (oimg) vk_defer_image(oimg, omem), oimg = VK_NULL_HANDLE;
+    if (zbuf) vmaDestroyBuffer(g_vk.vma, zbuf, zbmem), zbuf = VK_NULL_HANDLE;  // (after the wait above)
 }
 
 static bool image(VkImage *img, VmaAllocation *mem, VkFormat f, uint32_t w, uint32_t h, VkImageUsageFlags usage) {
@@ -179,22 +165,11 @@ static bool image(VkImage *img, VmaAllocation *mem, VkFormat f, uint32_t w, uint
     return vmaCreateImage(g_vk.vma, &ci, &ai, img, mem, NULL) == VK_SUCCESS;
 }
 
-static int setup(VkCommandBuffer cb, const FsrIn *in) {
-    for (int i = 0; i < FSR_SLOTS; i++) {
-        FsrSlot *c = &slots[i];
-        if (c->ctx && in->rw <= c->rw && in->rh <= c->rh && in->ow == c->ow && in->oh == c->oh && in->out_fmt == c->ofmt) {
-            c->used = ++use_clock;
-            return i;
-        }
-    }
-    if (failed >= 3) return -1;
-    int k = 0;  // (an empty slot, else the least recently used)
-    for (int i = 1; i < FSR_SLOTS; i++)
-        if (!slots[i].ctx ? slots[k].ctx != NULL : slots[k].ctx && slots[i].used < slots[k].used) k = i;
-    FsrSlot *c = &slots[k];
+static bool setup(VkCommandBuffer cb, const FsrIn *in) {
+    if (ctx && in->rw <= c_rw && in->rh <= c_rh && in->ow == c_ow && in->oh == c_oh && in->out_fmt == c_ofmt) return true;
+    if (failed >= 3) return false;
     rec_drain();
-    drop(c);
-    ffxContext ctx = NULL;
+    drop();
     struct ffxCreateContextDescUpscale d = {.header = {.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE},
                                             .flags = (noautoexp ? 0 : FFX_UPSCALE_ENABLE_AUTO_EXPOSURE) |
                                                      FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION |
@@ -208,31 +183,31 @@ static int setup(VkCommandBuffer cb, const FsrIn *in) {
     if (A.ver) be.header.pNext = &ov.header;
     ffxReturnCode_t r = A.create(&ctx, &d.header, NULL);
     if (r != FFX_API_RETURN_OK) {
+        ctx = NULL;
         LOG("[fsr] FSR %s refused a context %ux%u -> %ux%u (%u)\n", A.ver ? A.name : "(default)", in->rw, in->rh, in->ow, in->oh, r);
         failed++;
-        return -1;
+        return false;
     }
     struct ffxQueryGetProviderVersion pv = {.header = {.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION}};
     A.query(&ctx, &pv.header);
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)in->rw * in->rh * 4,
                              .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    c->ctx = ctx;
-    if (!image(&c->zimg, &c->zmem, VK_FORMAT_R32_SFLOAT, in->rw, in->rh,
+    if (!image(&zimg, &zmem, VK_FORMAT_R32_SFLOAT, in->rw, in->rh,
                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-        !image(&c->oimg, &c->omem, in->out_fmt, in->ow, in->oh,
+        !image(&oimg, &omem, in->out_fmt, in->ow, in->oh,
                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
-        vmaCreateBuffer(g_vk.vma, &bi, &ai, &c->zbuf, &c->zbmem, NULL) != VK_SUCCESS) {
+        vmaCreateBuffer(g_vk.vma, &bi, &ai, &zbuf, &zbmem, NULL) != VK_SUCCESS) {
         LOG("[fsr] out of memory for its images\n");
-        drop(c);
+        drop();
         failed = 3;
-        return -1;
+        return false;
     }
-    vk_image_init_layout(cb, c->zimg, VK_IMAGE_ASPECT_COLOR_BIT);
-    vk_image_init_layout(cb, c->oimg, VK_IMAGE_ASPECT_COLOR_BIT);
-    c->rw = in->rw, c->rh = in->rh, c->ow = in->ow, c->oh = in->oh, c->ofmt = in->out_fmt, c->used = ++use_clock;
-    LOG("[fsr] FSR %s: %ux%u -> %ux%u (slot %d)\n", pv.versionName ? pv.versionName : A.name, in->rw, in->rh, in->ow, in->oh, k);
-    return k;
+    vk_image_init_layout(cb, zimg, VK_IMAGE_ASPECT_COLOR_BIT);
+    vk_image_init_layout(cb, oimg, VK_IMAGE_ASPECT_COLOR_BIT);
+    c_rw = in->rw, c_rh = in->rh, c_ow = in->ow, c_oh = in->oh, c_ofmt = in->out_fmt;
+    LOG("[fsr] FSR %s: %ux%u -> %ux%u\n", pv.versionName ? pv.versionName : A.name, in->rw, in->rh, in->ow, in->oh);
+    return true;
 }
 
 static uint32_t surface(VkFormat f) {
@@ -313,13 +288,8 @@ bool vk_fsr_upscale(VkCommandBuffer cb, const FsrIn *in) {
         if (!told++) LOG("[fsr] formats %d / %d / %d / depth %d not handled: our own resolve\n", in->color_fmt, in->mv_fmt, in->out_fmt, in->depth_fmt);
         return false;
     }
-    int k = setup(cb, in);
-    if (k < 0) return false;
-    FsrSlot *c = &slots[k];
-    Job j = {*in, c->ctx, c->zimg, c->oimg, c->zbuf};
-    if (k != cur) j.in.reset = true;  // (a kept context's history is of another moment)
-    cur = k;
+    if (!setup(cb, in)) return false;
+    Job j = {*in, ctx, zimg, oimg, zbuf};
     rec_call(cb, run, &j, sizeof j);
     return true;
 }
-#endif

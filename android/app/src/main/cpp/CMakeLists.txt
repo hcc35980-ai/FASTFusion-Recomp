@@ -1,6 +1,6 @@
 # libmain.so: the LAS Recomp runtime for Android (what the Makefile builds into the desktop executable), with the
 # Vulkan backend and the ImGui UI, built with the moving guest window (LARECOMP_DYN_BASE: runtime/rt.h). The game code
-# is not in it: it is built on the device from the player's own extracted game files. From LASRecompAndroid by mamcjr
+# is not in it: it comes from the player's PC-built pack. From LASRecompAndroid by mamcjr
 # (MIT).
 cmake_minimum_required(VERSION 3.22)
 project(lasrecomp C CXX)
@@ -23,6 +23,11 @@ function(las_id out len)
     foreach(f ${ARGN})
         if(EXISTS ${R}/${f})
             file(READ ${R}/${f} c)
+            # Keep existing Android packs valid across the display-only 1.4 label correction.
+            # The NSO build ID and all generator inputs still participate in the hash.
+            if(out STREQUAL "GAMELIB_ID" AND f STREQUAL "runtime/game_addresses/versions.h")
+                string(REPLACE "FAST Fusion 1.4\"" "FAST Fusion 1.0.0\"" c "${c}")
+            endif()
             string(APPEND t "${c}")
             # (configure again when it changes: an id that stayed put kept a stale pipeline cache or game code)
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${R}/${f})
@@ -57,8 +62,9 @@ endfunction()
 set(INC ${CMAKE_BINARY_DIR}/inc)
 las_c_string(${R}/third_party/smaa/SMAA.hlsl ${INC}/smaa_hlsl.inc)
 las_c_string(${R}/runtime/nvn/shader_variants.txt ${INC}/shader_variants.inc "\"\"\n")
+las_c_string(${R}/runtime/nvn/shader_shn.txt ${INC}/shader_shn.inc "\"\"\n")  # (FAST: the Makefile's shader_shn.inc)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${R}/third_party/smaa/SMAA.hlsl
-             ${R}/runtime/nvn/shader_variants.txt)
+             ${R}/runtime/nvn/shader_variants.txt ${R}/runtime/nvn/shader_shn.txt)
 
 add_library(SDL3 SHARED IMPORTED)
 set_target_properties(SDL3 PROPERTIES IMPORTED_LOCATION ${DEPS}/lib/libSDL3.so)
@@ -76,8 +82,12 @@ file(GLOB VK_SRC ${R}/runtime/nvn/vulkan/*.c ${R}/runtime/nvn/vulkan/*.cpp)
 # its own. Its hook libraries (hook_impl, main_hook, ...) are shared libraries of this build: they ship in the APK.
 add_subdirectory(${DEPS}/adrenotools ${CMAKE_BINARY_DIR}/adrenotools)
 file(GLOB UI_SRC ${R}/runtime/ui/*.mm ${R}/runtime/ui/mobile/*.mm)
-# the iOS export is a desktop feature (the Makefile's IOSEXPORT)
-list(REMOVE_ITEM RT_SRC ${R}/runtime/zipfile.c ${R}/runtime/iosexport.c)
+# the iOS export is a desktop feature (the Makefile's IOSEXPORT). FAST keeps zipfile.c: its game code builder and the
+# Android game pack are zips (miniz from build/miniz: tools/fetch_miniz.sh, as `make` fetches it)
+list(REMOVE_ITEM RT_SRC ${R}/runtime/iosexport.c ${R}/runtime/androidexport.c)
+list(APPEND RT_SRC ${R}/build/miniz/miniz.c)
+set_source_files_properties(${R}/runtime/zipfile.c PROPERTIES INCLUDE_DIRECTORIES ${R}/build/miniz)
+set_source_files_properties(${R}/build/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-Wno-everything")
 list(REMOVE_ITEM UI_SRC ${R}/runtime/ui/ios_export_ui.mm)
 set(IMGUI ${R}/third_party/imgui)
 set(IMGUI_SRC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
@@ -87,6 +97,7 @@ add_library(main SHARED ${RT_SRC} ${R}/runtime/platform/linux.c ${R}/runtime/pla
 # the UI sources are plain C++ apart from __APPLE__ blocks (as on Linux / Windows)
 set_source_files_properties(${UI_SRC} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xc++")
 set_source_files_properties(${R}/runtime/gamelib.c PROPERTIES COMPILE_DEFINITIONS "GAMELIB_ID=\"${GAMELIB_ID}\"")
+set_source_files_properties(${R}/runtime/androidimport.c PROPERTIES COMPILE_DEFINITIONS "GAMELIB_ID=\"${GAMELIB_ID}\"")  # (FAST: a game pack is checked against it)
 set_source_files_properties(${R}/runtime/gamebuild.c PROPERTIES COMPILE_DEFINITIONS
     "GAMELIB_ID=\"${GAMELIB_ID}\";GAMELIB_BASE_ID=\"${GAMELIB_BASE_ID}\";GAMELIB_CFLAGS=\"${GAMELIB_CFLAGS}\";GAMELIB_SHARED=\"${GAMELIB_SHARED}\"")
 set_source_files_properties(${R}/runtime/nvn/shader_prep.c PROPERTIES COMPILE_DEFINITIONS
@@ -99,9 +110,10 @@ target_compile_definitions(main PRIVATE LARECOMP_DYN_BASE VK_USE_PLATFORM_ANDROI
     IMGUI_IMPL_VULKAN_USE_VOLK VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
 # -O2 -g with assert() on in every build type, as the desktop Makefile builds it (Gradle's debug type is -O0, its
 # release type -O3 -DNDEBUG)
-target_compile_options(main PRIVATE -O2 -g -UNDEBUG -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format  # (as on Linux)
+target_compile_options(main PRIVATE "-ffile-prefix-map=${R}=." -O2 -g -UNDEBUG -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format  # (as on Linux)
     $<$<COMPILE_LANGUAGE:CXX>:-std=c++17>)
 # -z nostart-stop-gc: tables in named sections found through
 # __start_ / __stop_ symbols (runtime/hle.h, ipc.h, main.c); 16 KB pages (Android 15+)
-target_link_libraries(main PRIVATE SDL3 shaderc_shared avcodec avformat avutil swscale adrenotools android log dl m)
+target_link_libraries(main PRIVATE SDL3 shaderc_shared avcodec avformat avutil swscale adrenotools ${DEPS}/lib/libopus.a z
+                      android log dl m)  # (FAST: Opus for hwopus.c, zlib for hle/zlib.c)
 target_link_options(main PRIVATE -Wl,-z,nostart-stop-gc -Wl,-z,max-page-size=16384)

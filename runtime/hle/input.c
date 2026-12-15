@@ -30,6 +30,11 @@ static _Atomic uint64_t key_buttons, pad_buttons;
 static _Atomic int32_t key_lx, key_ly, key_rx, key_ry, pad_lx, pad_ly, pad_rx, pad_ry;
 static uint8_t keys_down[SDL_SCANCODE_COUNT];
 static SDL_Gamepad *pad;
+#ifdef __ANDROID__
+static _Atomic bool android_controller;
+static int pad_rank(SDL_JoystickID id);
+void touch_pad_used(void);
+#endif
 // FAST RMX split screen: players 2 to 4 are the other controllers connected, in the order they were connected
 // (xpad[1..3]; player 1 stays `pad`, with the keyboard). While a controller is another player's, pressing a button on
 // it no longer makes it player 1's. Read by the game thread when the game polls that player (fill_extra).
@@ -450,6 +455,14 @@ static void use_pad(SDL_JoystickID id, const char *why) {
         rumble_last_lo = rumble_last_hi = 0, rumble_warned = false;  // (the next poll starts it on the new one)
     }
     pad = g;
+#ifdef __ANDROID__
+    // A receiver that exposes only media keys must not hide the phone controls.
+    bool playable = pad_rank(SDL_GetGamepadID(g)) >= 2 ||
+                    (SDL_GamepadHasButton(g, SDL_GAMEPAD_BUTTON_SOUTH) &&
+                     SDL_GamepadHasButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP));
+    atomic_store(&android_controller, playable);
+    if (playable) touch_pad_used();
+#endif
     if (xpad_slot(g)) atomic_store(&xpad[xpad_slot(g)], NULL), style_events_signal();
     LOG("[input] gamepad: %s%s\n", SDL_GetGamepadName(pad), why);
     note_family();
@@ -492,7 +505,13 @@ static void open_pad(SDL_JoystickID id) {
 #endif
 }
 
-bool input_gamepad_connected(void) { return pad != NULL; }
+bool input_gamepad_connected(void) {
+#ifdef __ANDROID__
+    return atomic_load(&android_controller);
+#else
+    return pad != NULL;
+#endif
+}
 
 // Another player's controller pressed while player 1's was never used: it becomes player 1, the idle one takes its
 // slot. Every controller connected at the start gets a player, and one controller can be listed twice (Steam Input,
@@ -554,6 +573,9 @@ void input_handle_event(const SDL_Event *e) {
         if (g && g == pad) {
             SDL_RumbleGamepad(pad, 0, 0, 0);
             pad = NULL;
+#ifdef __ANDROID__
+            atomic_store(&android_controller, false);
+#endif
             led_forget();  // (gone: it shows its own colour when it comes back)
             rumble_clear(); rumble_last_lo = rumble_last_hi = 0; rumble_warned = false;
         }
@@ -938,6 +960,19 @@ static _Atomic uint64_t g_accel_unlock_ms;
 int fast_accel_ui(float *progress, uint64_t *unlock_ms) {
     *progress = g_accel_progress, *unlock_ms = g_accel_unlock_ms;
     return g_accel_ui;
+}
+// A FAST race is on screen (its HUD drawn lately: as fast_auto_accel tells it, without its logging). The touch
+// controls change to the racing layout by it (runtime/ui/mobile/touch_controls.mm)
+bool fast_in_race(void) {
+    extern bool game_is_las(void), game_is_fusion(void);
+    extern uint64_t g_fast_race_ms[3];
+    if (game_is_las()) return false;
+    static int fus = -1;
+    if (fus < 0) fus = game_is_fusion();
+    uint64_t now = SDL_GetTicks();
+    bool seen[3];
+    for (int i = 0; i < 3; i++) seen[i] = g_fast_race_ms[i] && now - g_fast_race_ms[i] < (fus && i == 1 ? 3000 : 250);
+    return seen[0] && seen[1] && (fus || seen[2]);
 }
 static uint64_t fast_auto_accel(uint64_t b) {
     extern bool game_is_las(void);

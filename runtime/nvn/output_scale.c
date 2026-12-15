@@ -1180,7 +1180,9 @@ void output_scale_log(unsigned long long frame, double dw, double dh, const OutS
 
 // The render height for a mode, in units of the Switch's 1080 lines (Match display for Dynamic: its own steps come on top)
 // FAST Fusion's 3D view against its 1920x1080 screen, by its graphics mode (settings.h fusion_mode)
-double output_scale_fusion_mode_k(void) { return g_settings.fusion_mode == 1 ? 1.0 : g_settings.fusion_mode == 2 ? 1920.0 / 960.0 : 1920.0 / 1120.0; }
+double output_scale_fusion_mode_k(void) {
+    return g_settings.fusion_mode == 1 ? 1.0 : g_settings.fusion_mode == 2 ? 1920.0 / 960.0 : g_settings.fusion_mode == 3 ? 1920.0 / 1280.0 : 1920.0 / 1120.0;
+}
 // The factor mode_height applied on top of the chosen size (1: none): the frame's scale over it is the chosen size's
 double output_scale_fusion_k(void) {
     extern bool game_is_fusion(void);
@@ -1197,7 +1199,7 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
         // ...but no further than the race view reaching 3840x2160 itself: past that tex_cap shrank its full-size targets
         // and left the half-size ones, out of step (straight-edged dark streaks over the track at 2x on a 3440x1440
         // screen: user 2026-12-12). The view's own width by the mode, on the window's shape when the picture is reshaped
-        double base = g_settings.fusion_mode == 1 ? 1920.0 : g_settings.fusion_mode == 2 ? 960.0 : 1120.0;
+        double base = 1920.0 / output_scale_fusion_mode_k();  // (every mode, Ultra's 1280 too)
         double shape = reshape && dh > 0 ? (dw / dh) / (16.0 / 9.0) : 1.0;
         double hmax = fmin(3840.0 / (base * fmax(shape, 1.0)), 2160.0 / (base * 9.0 / 16.0));
         return fmin(mode * output_scale_fusion_mode_k(), fmax(hmax, 1.0));
@@ -1206,6 +1208,9 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
     // FAST RMX: never under the game's own 1080 lines (a 720p window rendered 1280x720, with its half-size motion blur
     // and reflection buffers at 640x360 - smudged); a smaller window shows the 1080p image scaled down
     extern bool game_is_las(void);
+#ifdef __ANDROID__
+    if (game_is_fusion() && mode == RES_MATCH && g_settings.fusion_mode == 1) return h;
+#endif
     if (!game_is_las() && h < 1.0) h = 1.0;
     // FAST Fusion on a dedicated GPU: its races draw the 3D view at 1120x630 for a 3x DLSS, so Match display gave a
     // 1493x840 race on a 1440p screen, stretched to it - soft as 720p, and the shadows' and AO's patterns enlarged with
@@ -1220,6 +1225,7 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
     // bigger size, supersampled, is the 2x / 3x modes; textures.c tex_cap keeps the game's 4K targets at that size.)
     if (mode == RES_Q75) h *= 0.75;
     else if (mode == RES_Q25) h *= 0.25;
+    else if (mode == RES_Q62) h *= 0.62;
     else if (mode == RES_Q50) h *= 0.5;
     return h;
 }
