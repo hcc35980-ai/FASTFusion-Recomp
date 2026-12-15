@@ -29,14 +29,14 @@
 - **High-refresh displays.** Open **Settings > Display > Frame rate** or press **F1** or **Esc** in a race. Choose **Display refresh** to generate extra frames above 60 Hz, or set a cap of 30, 40, 45, 50 or 60 FPS. The simulation targets 60 updates per second. Generated frames can show artifacts, and very slow hardware can still fall behind.
 - **Track fixes.** Restored missing slopes under the trees on Alpine Trust, reduced the moving shadow grid on Guriin Paaku and fitted the 3, 2, 1 countdown inside the start sign.
 - **Matching settings.** Both menus group picture settings, effects and controls under the same names. Adjust motion blur, vignette and chromatic aberration independently. A graphics mode change applies the next time you select Play in the launcher.
-- **Linux preview.** Try the [native x86-64 build](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0) with your own extracted 1.4 folder. The [Steam Deck guide](docs/fusion-linux.md) covers Desktop Mode setup. Testing on a physical Deck is still needed.
+- **Linux preview.** Try the [native x86-64 build](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.1) with your own extracted 1.4 folder. The [Steam Deck guide](docs/fusion-linux.md) covers Desktop Mode setup. Testing on a physical Deck is still needed.
 
 All 15 Time Attack tracks reached the finish during Windows development testing on a Radeon RX 9070 XT. Championship with opponents also reached the standings on Tempesta on that PC.
 
 > [!WARNING]
 > **Tempesta on NVIDIA.** Some players report collisions at the start of races with opponents. [Issue #17](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17) remains open. If it happens, please include the game mode, ship, graphics settings, driver version and a log captured just after the problem. Remove private paths before posting.
 >
-> **Other known issues.** A standings transition can miss some effects. We are also investigating [brightness on SDR displays](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [first-time setup through Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16).
+> **Other known issues.** We saw [one intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23) during testing. A standings transition can miss some effects. We are also investigating [brightness on SDR displays](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [first-time setup through Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16).
 
 > [!NOTE]
 > This project builds on [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai. Both projects use AI-assisted development.
@@ -73,35 +73,38 @@ All 15 Time Attack tracks reached the finish during Windows development testing 
 - **Plain-language crash screen** that says what went wrong (missing files, out of graphics memory, ...).
 - **Portable Windows build.** Standalone settings and saves stay beside the program.
 
-## In the game
+## Settings in v0.2.0
 
-| | |
-|---|---|
-| ![Start of a race in the industrial tunnel](docs/fusion/images/start-tunnel.jpg) | ![Start of a race in the forest](docs/fusion/images/start-forest.jpg) |
-| ![Boost pads in the canyon](docs/fusion/images/race-canyon-1.jpg) | ![The canyon at 500 mph](docs/fusion/images/race-canyon-2.jpg) |
-| ![A banked turn over the canyon](docs/fusion/images/race-canyon-4.jpg) | ![Speed lines in the tunnel](docs/fusion/images/race-tunnel-1.jpg) |
-| ![An orb ahead in the tunnel](docs/fusion/images/race-tunnel-2.jpg) | ![Phase gates in the tunnel](docs/fusion/images/race-tunnel-3.jpg) |
-| ![Blue boost pad in the forest](docs/fusion/images/race-forest-1.jpg) | ![Full speed through the forest](docs/fusion/images/race-forest-2.jpg) |
-| ![Boost arrows in the forest](docs/fusion/images/race-forest-3.jpg) | ![Forest straight](docs/fusion/images/race-forest-4.jpg) |
-| ![Crash: smoke and sparks](docs/fusion/images/crash-smoke.jpg) | ![Crash: fire trail](docs/fusion/images/crash-fire.jpg) |
-| ![Crash in the forest](docs/fusion/images/crash-forest.jpg) | ![Main menu](docs/fusion/images/main-menu.jpg) |
-| ![Track select](docs/fusion/images/track-select.jpg) | ![Machine select](docs/fusion/images/machines.jpg) |
-| ![The game's own Options: Graphics set to Quality](docs/fusion/images/options-graphics.jpg) | |
+Open settings in a race with **F1** or **Esc**. On a controller, press **View + Menu** or **Minus + Plus** together.
 
-## The launcher and settings
+| In-game display settings | PC graphics settings |
+|:---:|:---:|
+| ![In-game display settings](docs/fusion/images/v020-overlay.png) | ![PC graphics settings](docs/fusion/images/v020-display.png) |
+| Press **F1** or **Esc** during a race. Choose **Display refresh** for generated frames above 60 Hz. | Set a frame cap, pick an aspect ratio and adjust motion blur, vignette and colour. |
 
-These images show the earlier layout. Press **F1** or **Esc** in a race for the current settings.
+| Controller and keyboard | Audio and shader cache |
+|:---:|:---:|
+| ![Controller and keyboard](docs/fusion/images/v020-controls.png) | ![Audio and shader cache](docs/fusion/images/v020-general.png) |
+| Remap buttons, adjust vibration or turn on auto acceleration. You still steer. | Adjust audio, open the data folder and manage shader preloading. |
 
-![Title screen](docs/fusion/images/launcher-title.png)
+## On the track
 
-| | |
-|---|---|
-| ![Settings: Game (game files, this PC, how to play)](docs/fusion/images/launcher-game.png) | ![Settings: Display (resolution, FSR 4, colour)](docs/fusion/images/launcher-display.png) |
-| ![Settings: Controls (controller picture and button map)](docs/fusion/images/launcher-controls.png) | ![Settings: General (sound, folders, cache, game progress)](docs/fusion/images/launcher-general.png) |
+| Choose a Time Attack track | Choose your machine |
+|:---:|:---:|
+| ![Choose a Time Attack track](docs/fusion/images/track-select.jpg) | ![Choose your machine](docs/fusion/images/machines.jpg) |
+| Pick from 15 courses and compare your best time with the track record. | Compare top speed, boost and acceleration before you race. |
 
-**Get FSR 4:** AMD's licence is shown in full before anything is downloaded.
+| Tunnel starting grid | Forest starting grid |
+|:---:|:---:|
+| ![Tunnel starting grid](docs/fusion/images/start-tunnel.jpg) | ![Forest starting grid](docs/fusion/images/start-forest.jpg) |
+| Check your lap and race clock in the upper left. | Use the course map in the lower right to plan the next turn. |
 
-![The AMD FSR 4 licence box](docs/fusion/images/launcher-fsr_licence.png)
+| Canyon boost pads | High-speed banking |
+|:---:|:---:|
+| ![Canyon boost pads](docs/fusion/images/race-canyon-1.jpg) | ![High-speed banking](docs/fusion/images/race-canyon-4.jpg) |
+| Press **L** on the keyboard to switch phase and match the blue pad. | Lean through tight bends with **1** and **3** on the keyboard. |
+
+[More racing screenshots](docs/fusion/gallery.md) · [Windows setup](#quick-start-on-windows) · [Linux and Steam Deck setup](docs/fusion-linux.md)
 
 ## Quick start on Windows
 
