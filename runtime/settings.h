@@ -56,6 +56,7 @@ typedef struct {
     bool movie_audio;
     bool powerup_music;  // Guardian Acorn / Piece of Power music (hle/powerup_music.c)
     bool menu_sounds;    // LAS Recomp's own menu sounds (runtime/menu_sfx.c)
+    int fusion_fps_cap;  // optional display cap from 30 to 59, zero keeps the 60 Hz game clock
     bool frame_interp;   // Frame Generation: extra images between the game's frames (runtime/nvn/interp.c)
     bool metal_hud;      // macOS: Apple's Metal Performance HUD over the game (runtime/nvn/metal.m metal_hud_apply)
     int show_fps;        // FPS_*: the frame rate counter's corner (FPS_OFF: none)
@@ -142,7 +143,9 @@ typedef struct {
     bool shader_prep;
     bool shader_wait;
     bool desktop_shortcut;  // FAST RMX: the desktop shortcut was made once (not again after the player deletes it)
-    bool motion_blur;   // FAST RMX: the game's motion blur (drawn at half size: softer while moving)
+    bool motion_blur;   // FAST RMX and FAST Fusion: the game's motion blur (Fusion: runtime/hle/fusion_patches.c)
+    bool vignette;      // FAST Fusion: the darkened picture corners (runtime/hle/fusion_patches.c)
+    bool chromatic_aberration;  // FAST Fusion: the colour fringes toward the picture's edges (the same)
     int fusion_mode;    // FAST Fusion: the game's own graphics mode, set from the launcher (0 Quality, 1 Pure, 2 Performance)
     // FAST: the picture's colours, applied to the finished game image in the present pass (nvn/screen_filter.h):
     // a profile (COLOUR_PROFILE_*) and the player's own brightness / gamma / saturation on top, in percent

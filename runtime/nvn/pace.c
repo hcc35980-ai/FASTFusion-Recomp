@@ -322,6 +322,8 @@ static double gpu_avg = -1;
 double pace_gpu_frame_ms(void) { return gpu_avg; }
 
 void pace_frame(void) {
+    extern void fusion_debug_slow_present(void);  // (runtime/hle/fusion_patches.c: LARECOMP_DEBUG_RENDER_FPS)
+    fusion_debug_slow_present();
     spike_test();
     static int on = -1;
     if (on < 0) { const char *e = getenv("LARECOMP_PACE"); on = !e || atoi(e) != 0; }

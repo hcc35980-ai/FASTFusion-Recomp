@@ -155,6 +155,89 @@
       }
     },
     {
+      "id": "frame_rate",
+      "label": "Frame rate",
+      "group": "Display",
+      "help": "Display refresh generates intermediate frames above 60 Hz when the GPU has time. Simulation targets 60 updates per second.",
+      "choices": [
+        {
+          "label": "Display refresh",
+          "set": {
+            "fusion_fps_cap": "0",
+            "frame_interp": "1"
+          }
+        },
+        {
+          "label": "60 FPS",
+          "set": {
+            "fusion_fps_cap": "0",
+            "frame_interp": "0"
+          }
+        },
+        {
+          "label": "50 FPS",
+          "set": {
+            "fusion_fps_cap": "50",
+            "frame_interp": "0"
+          }
+        },
+        {
+          "label": "45 FPS",
+          "set": {
+            "fusion_fps_cap": "45",
+            "frame_interp": "0"
+          }
+        },
+        {
+          "label": "40 FPS",
+          "set": {
+            "fusion_fps_cap": "40",
+            "frame_interp": "0"
+          }
+        },
+        {
+          "label": "30 FPS",
+          "set": {
+            "fusion_fps_cap": "30",
+            "frame_interp": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "fusion_fps_cap": "0",
+        "frame_interp": "0"
+      }
+    },
+    {
+      "id": "graphics_mode",
+      "label": "Graphics mode",
+      "group": "Display",
+      "help": "Takes effect the next time you select Play in the game launcher.",
+      "choices": [
+        {
+          "label": "Quality",
+          "set": {
+            "graphics_mode": "quality"
+          }
+        },
+        {
+          "label": "Pure",
+          "set": {
+            "graphics_mode": "pure"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "graphics_mode": "performance"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics_mode": "quality"
+      }
+    },
+    {
       "id": "antialias",
       "label": "Anti-aliasing",
       "group": "Display",
@@ -178,26 +261,44 @@
       }
     },
     {
-      "id": "motion_blur",
-      "label": "Motion blur",
+      "id": "fps",
+      "label": "FPS counter",
       "group": "Display",
-      "help": "The game's blur while you move. It is drawn at half resolution, so turn it off for a sharper picture at speed.",
+      "help": "Show the frame rate in the chosen corner.",
       "choices": [
-        {
-          "label": "On",
-          "set": {
-            "motion_blur": "1"
-          }
-        },
         {
           "label": "Off",
           "set": {
-            "motion_blur": "0"
+            "show_fps": "off"
+          }
+        },
+        {
+          "label": "Top left",
+          "set": {
+            "show_fps": "top_left"
+          }
+        },
+        {
+          "label": "Top right",
+          "set": {
+            "show_fps": "top_right"
+          }
+        },
+        {
+          "label": "Bottom left",
+          "set": {
+            "show_fps": "bottom_left"
+          }
+        },
+        {
+          "label": "Bottom right",
+          "set": {
+            "show_fps": "bottom_right"
           }
         }
       ],
       "defaults": {
-        "motion_blur": "1"
+        "show_fps": "off"
       }
     },
     {
@@ -242,32 +343,101 @@
       }
     },
     {
-      "id": "fps",
-      "label": "FPS counter",
-      "group": "Display",
-      "help": "Shows the frame rate in a corner.",
+      "id": "motion_blur",
+      "label": "Motion blur",
+      "group": "Effects",
+      "help": "Turn this off for a sharper picture at speed.",
       "choices": [
+        {
+          "label": "On",
+          "set": {
+            "motion_blur": "1"
+          }
+        },
         {
           "label": "Off",
           "set": {
-            "show_fps": "off"
-          }
-        },
-        {
-          "label": "Top left",
-          "set": {
-            "show_fps": "top_left"
-          }
-        },
-        {
-          "label": "Top right",
-          "set": {
-            "show_fps": "top_right"
+            "motion_blur": "0"
           }
         }
       ],
       "defaults": {
-        "show_fps": "off"
+        "motion_blur": "1"
+      }
+    },
+    {
+      "id": "vignette",
+      "label": "Vignette",
+      "group": "Effects",
+      "help": "Darken the edges of the picture.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "vignette": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "vignette": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "vignette": "1"
+      }
+    },
+    {
+      "id": "chromatic_aberration",
+      "label": "Chromatic aberration",
+      "group": "Effects",
+      "help": "Add colour fringes near the screen edges.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "chromatic_aberration": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "chromatic_aberration": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "chromatic_aberration": "1"
+      }
+    },
+    {
+      "id": "auto_accelerate",
+      "label": "Auto accelerate",
+      "group": "Controls",
+      "help": "Semi holds the throttle after three seconds. Full accelerates throughout the race. You still steer.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "auto_accelerate": "0"
+          }
+        },
+        {
+          "label": "Semi",
+          "set": {
+            "auto_accelerate": "1"
+          }
+        },
+        {
+          "label": "Full",
+          "set": {
+            "auto_accelerate": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "auto_accelerate": "0"
       }
     },
     {
@@ -296,7 +466,7 @@
     {
       "id": "volume",
       "label": "Master volume",
-      "group": "Sound",
+      "group": "General",
       "slider": {
         "key": "volume",
         "min": 0,

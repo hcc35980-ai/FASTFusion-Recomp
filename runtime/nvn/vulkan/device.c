@@ -1744,6 +1744,10 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     static double interval_ns;  // (smoothed: the game's frame interval)
     static double win_sum, win_max;  // (the raw intervals of the current 30-frame check)
     uint64_t now = plat_now_ns();
+    static double extra_phase;
+    extern bool game_is_fusion(void);
+    bool fusion = game_is_fusion();
+    if (ip_new_interval || ip_new_rate) extra_phase = 0;
     if (ip_new_interval) prev_ns = 0, interval_ns = 0, ip_new_interval = false;
     if (prev_ns && now > prev_ns) {
         double d = (double)(now - prev_ns);
@@ -1770,6 +1774,7 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     double hz = dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60;
     if (hz != hz_seen) {
         LOG("[interp] display %u: %.2f Hz (SDL)%s\n", (unsigned)did, hz, hz_env > 0 ? " - LARECOMP_INTERP_HZ overrides it" : "");
+        extra_phase = 0;
         hz_seen = hz, hz_cap = 0, settle = slow_checks = full_rate = 0, retry_after = 600;
     }
     if (hz_env > 0) hz = hz_env;
@@ -1801,7 +1806,11 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     // (counted for the game's own 60, not the measured interval: a game slowed to its 30 fps mode got more in-betweens,
     // which held it at 30)
     int mids = hz >= 100 ? (int)lround(hz / 60.0) - 1 : 0;
-    if (mids > 3) mids = 3;
+    // Fusion advances its race at 60 fixed updates/sec. Ask for enough
+    // replays to fill a refresh interval, then distribute fractional rates
+    // over successive frames (90 Hz alternates one and two presentations).
+    if (fusion) mids = hz > 60.01 ? (int)ceil(hz / 60.0) - 1 : 0;
+    else if (mids > 3) mids = 3;
     ip_rate = hz;
     if (mids < 1) { ip_not_made[IP_CAPPED] += hz_cap > 0; mids_last = 0; ip_hz = 0; return 0; }
     if (mids != mids_last) settle = slow_checks = 0;
@@ -1812,7 +1821,13 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     int allowed = interp_gpu_allowed(mids, interval_ns / 1e6);
     for (int m = allowed; m < mids; m++) interp_note_no_gpu();
     if (allowed < 1) { ip_not_made[IP_NO_GPU]++; ip_hz = 0; return 0; }
-    ip_hz = hz * (allowed + 1) / (mids + 1);  // (presents spaced for the images made)
+    if (fusion) {
+        ip_hz = fmin(hz, 60.0 * (allowed + 1));
+        extra_phase += ip_hz / 60.0 - 1.0;
+        allowed = (int)floor(extra_phase + 1e-9);
+        extra_phase -= allowed;
+        if (!allowed) return 0;
+    } else ip_hz = hz * (allowed + 1) / (mids + 1);
     if (!interp_replays_allowed(frame, total_frames, now)) { ip_not_made[IP_NOT_ALLOWED]++; return 0; }
     if (!interp_replay_lock()) { ip_not_made[IP_LOCKED]++; return 0; }
     int made = 0;
@@ -2103,7 +2118,16 @@ static void frame_limit(void) {
     uint64_t now = plat_now_ns();
     if (now < next) { plat_sleep_until_ns(next); now = plat_now_ns(); }
     // (a late frame: the next is due a period from now, not in a burst to catch up; up to 2 ms late keeps the cadence)
-    next = (now > next + 2000000ull ? now : next) + period * (uint64_t)iv;
+    extern bool game_is_fusion(void);
+    uint64_t step = period * (uint64_t)iv;
+    int cap = g_settings.fusion_fps_cap;
+    if (cap >= 30 && cap < 60 && game_is_fusion() && !g_settings.frame_interp) {
+        // Only throttle presentation. fusion_frame_draw runs the extra fixed
+        // updates needed during the longer interval, including at 40/45 Hz.
+        uint64_t limited = 1000000000ull / (uint64_t)cap;
+        if (limited > step) step = limited;
+    }
+    next = (now > next + 2000000ull ? now : next) + step;
     g_blocked_ns += plat_now_ns() - t0;
 }
 

@@ -23,6 +23,7 @@
 #include "../game_addresses.h"
 #include "../romfs_build.h"
 #include "../ui/menu.h"
+#include "../settings.h"
 
 #define FS_PATH_NOT_FOUND MAKE_RESULT(2, 1)
 #define FS_PATH_EXISTS MAKE_RESULT(2, 2)
@@ -521,6 +522,25 @@ static ssize_t romfs_read(uint8_t *dst, uint64_t size, uint64_t off) {
     return (ssize_t)done;
 }
 
+// FAST Fusion's script file in a read of the image: its part of the read goes to fusion_scripts_read
+// (runtime/hle/fusion_patches.c), with the offset in the file.
+static void romfs_scripts_read(uint8_t *dst, uint64_t off, uint64_t n) {
+    static int at = -2;
+    if (at == -2) {
+        at = -1;
+        for (int i = 0; i < rom_nfiles; i++) {
+            size_t l = strlen(rom_files[i].path);
+            if (l >= 19 && !strcmp(rom_files[i].path + l - 19, "scripts/scripts.vma")) { at = i; break; }
+        }
+    }
+    if (at < 0) return;
+    uint64_t fo = rom_files[at].off, fs = rom_files[at].size;
+    uint64_t a = off > fo ? off : fo, b = off + n < fo + fs ? off + n : fo + fs;
+    if (a >= b) return;
+    extern void fusion_scripts_read(void *data, uint64_t offset, uint64_t size);
+    fusion_scripts_read(dst + (a - off), a - fo, b - a);
+}
+
 // Path of the RomFS file containing image offset `off` (NULL if none).
 const char *romfs_file_at(uint64_t off) {
     int lo = 0, hi = rom_nfiles - 1;
@@ -548,6 +568,7 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
         if (size > b->size) size = b->size;
         ssize_t n = romfs_read((uint8_t *)(uintptr_t)b->addr, size, off);
         if (n < 0) LOG("[fs] storage read failed at %llx: %s\n", off, strerror(errno));
+        if (n > 0) romfs_scripts_read((uint8_t *)(uintptr_t)b->addr, off, (uint64_t)n);
         {
             const char *path = romfs_file_at(off);
             static const char *last;
@@ -892,6 +913,10 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
         plat_os_write(b->addr, (uint64_t)size);
         ssize_t n = pread(f->fd, (void *)(uintptr_t)b->addr, (size_t)size, off);
         if (n < 0) resp->result = errno_result();
+        if (n > 0 && strstr(f->path, "scripts.vma")) {  // FAST Fusion's script file (runtime/hle/fusion_patches.c)
+            extern void fusion_scripts_read(void *data, uint64_t offset, uint64_t size);
+            fusion_scripts_read((void *)(uintptr_t)b->addr, (uint64_t)off, (uint64_t)n);
+        }
         if (n > 0 && !f->scratch && strstr(f->path, "savedata")) {
             LOG("[save] read %s off %lld size %lld -> guest %llx\n", f->path, (long long)off, (long long)size, (unsigned long long)b->addr);
             extern void save_editor_file_read(const char *path, uint64_t addr, int64_t off, int64_t size);

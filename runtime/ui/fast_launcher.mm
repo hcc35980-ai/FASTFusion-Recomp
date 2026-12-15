@@ -51,11 +51,15 @@ void vk_imgui_fonts_rebuild(void);
 const char *vk_gpu_name(void);
 }
 
+#include "fast_display.inc"
+#include "fast_icons.inc"
+
 namespace {
+using namespace FusionDisplay;
 
 enum { P_PLAY, P_DISPLAY, P_CONTROLS, P_GENERAL, P_N };
 const char *const k_pages[P_N] = {"GAME", "DISPLAY", "CONTROLS", "GENERAL"};
-const char *const k_subs[P_N] = {"Your game files, and how to play", "Window, resolution and the performance overlay", "Vibration, button layout and key bindings",
+const char *const k_subs[P_N] = {"Your game files, and how to play", "Screen, performance and picture quality", "Vibration, button layout and key bindings",
                                  "Sound, folders, shaders and defaults"};
 const ImU32 C_ACC = IM_COL32(255, 42, 122, 255), C_ACC_HI = IM_COL32(255, 96, 160, 255), C_TEXT = IM_COL32(236, 238, 244, 255),
             C_DIM = IM_COL32(140, 146, 160, 255), C_LINE = IM_COL32(255, 255, 255, 26), C_BOX = IM_COL32(24, 26, 34, 255),
@@ -356,8 +360,8 @@ static void fast_pad_diagram(float w) {
 void section(const char *name) {
     ImGui::Dummy(ImVec2(0, 14 * S));
     ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 5 * S, p.y + 26 * S), C_ACC);
-    text(F_head, C_TEXT, ImVec2(p.x + 18 * S, p.y - 2 * S), name);
+    fusion_icon(name, p, 26 * S, C_ACC);
+    text(F_head, C_TEXT, ImVec2(p.x + 38 * S, p.y - 2 * S), name);
     ImGui::Dummy(ImVec2(0, 38 * S));
 }
 // A row: its label on the left; returns where the control goes (right part), sets *w to its width
@@ -486,32 +490,6 @@ void info_row(const char *label, const char *value, ImU32 col = C_TEXT) {
 }
 
 // ---------------------------------------------------------------- settings <-> rows
-int res_get() {
-    if (g_settings.res_auto) return 0;
-    switch (g_settings.res_mode) { case RES_Q75: return 2; case RES_Q50: return 3; case RES_Q25: return 4; case 2: return 5; default: return 1; }
-}
-void res_set(int i) {
-    static const int modes[] = {RES_MATCH, RES_MATCH, RES_Q75, RES_Q50, RES_Q25, 2};
-    g_settings.res_auto = i == 0;
-    g_settings.dyn_res = false;
-    g_settings.res_mode = i == 0 ? g_default_res_mode : modes[i];
-    if (i == 0 && g_settings.res_mode == RES_DYNAMIC) g_settings.res_mode = RES_MATCH;
-}
-int ups_get() { return g_settings.upscaler_auto ? 0 : g_settings.upscaler == UPSCALE_FSR1 ? 2 : 1; }
-void ups_set(int i) {
-    g_settings.upscaler_auto = i == 0;
-    g_settings.upscaler = i == 0 ? g_default_upscaler : i == 2 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
-    g_settings.antialias = i == 1 ? AA_SMAA : AA_OFF;  // (anti-aliasing follows the upscaler)
-}
-int overlay_get() { return g_settings.show_fps == FPS_OFF ? 0 : g_settings.fps_advanced ? 2 : 1; }
-void overlay_set(int i) {
-    if (g_settings.fps_corner < FPS_TOP_LEFT || g_settings.fps_corner >= N_FPS_CORNERS) g_settings.fps_corner = FPS_TOP_LEFT;
-    g_settings.show_fps = i ? g_settings.fps_corner : FPS_OFF;
-    g_settings.fps_advanced = i == 2;
-}
-const char *const k_res[] = {"Auto", "100% (native or display)", "75%", "50%", "25%", "200% (supersample)"};
-const char *const k_ups[] = {"Auto", "Bilinear", "AMD FSR 1"};
-const char *const k_overlay[] = {"Off", "Frame rate", "Full performance info"};
 
 static bool g_disp_adv;  // Settings > Display: the ADVANCED rows shown
 // The Display page's one-line advice (user 2026-12-10: "suggest best option"): the size races are drawn at against the
@@ -694,15 +672,18 @@ void reset_page(int page, SDL_Window *win) {
     const Settings *d = settings_defaults();
     switch (page) {
     case P_DISPLAY:
+        g_settings.fusion_fps_cap = d->fusion_fps_cap, g_settings.frame_interp = d->frame_interp;
+        g_settings.aspect = d->aspect, g_settings.fusion_mode = d->fusion_mode;
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
     case P_PLAY:
         res_set(0), ups_set(0);
         g_settings.colour_profile = d->colour_profile, g_settings.colour_brightness = d->colour_brightness, g_settings.colour_gamma = d->colour_gamma, g_settings.colour_saturation = d->colour_saturation;
-        g_settings.antialias = d->antialias, g_settings.motion_blur = d->motion_blur, g_settings.show_fps = d->show_fps, g_settings.fps_corner = d->fps_corner, g_settings.fps_advanced = d->fps_advanced;
+        g_settings.antialias = d->antialias, g_settings.motion_blur = d->motion_blur, g_settings.vignette = d->vignette, g_settings.chromatic_aberration = d->chromatic_aberration, g_settings.show_fps = d->show_fps, g_settings.fps_corner = d->fps_corner, g_settings.fps_advanced = d->fps_advanced;
         break;
     case P_GENERAL:
         g_settings.volume = d->volume, g_settings.audio_out = d->audio_out;
+        g_settings.menu_sounds = d->menu_sounds, g_settings.movie_audio = d->movie_audio;
         g_settings.shader_prep = d->shader_prep, g_settings.shader_wait = d->shader_wait;
         break;
     case P_CONTROLS:
@@ -741,9 +722,9 @@ void fsrdl_popup() {}
 // The GAME page's quick settings: the ones a controller player looks for first (user 2026-12-10: Auto accelerate,
 // Unlock everything and Coins were hard to find on the other pages)
 static void rows_quick() {
-    {   static const char *const aa[] = {"Off", "Semi", "Full"};
+    {
         int a = g_settings.auto_accel;
-        if (combo("Auto accelerate", "Off: as normal. Semi: hold Accelerate for 3 seconds and it stays on until you Brake, press Accelerate again, or the race ends. Full: your ship always accelerates in a race, so you can focus on steering, boosting and phase shifting.", &a, aa, 3))
+        if (combo("Auto accelerate", drive_help, &a, k_drive, 3))
             g_settings.auto_accel = a;
     }
     static bool ask_unlock;
@@ -809,34 +790,28 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         static const char *const sizes[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440", "3200 x 1800", "3840 x 2160 (4K)", "5120 x 2880 (5K)"};
         const int (*dims)[2] = k_win_dims;
         info_row("Your display", g_display.c_str());
+        row_fullscreen(win);
         i = 0;
         for (int k = 0; k < 7; k++) if (dims[k][0] == g_settings.game_w && dims[k][1] == g_settings.game_h) i = k;
-        if (combo("Resolution", "The game's size when it plays in a window (Fullscreen off, under Advanced). Fullscreen uses your display's own.", &i, sizes, 7))
+        if (combo("Window size", "Applies when Fullscreen is off. Fullscreen uses the display size.", &i, sizes, 7))
             g_settings.game_w = dims[i][0], g_settings.game_h = dims[i][1], g_settings.window_w = dims[i][0], g_settings.window_h = dims[i][1];
-        info_row("Frame rate", "Locked to 60 fps");
-        section("OVERLAY");
+        i = g_settings.aspect == ASPECT_ORIGINAL;
+        if (combo("Aspect ratio", "Choose how to use the extra space on a wide display.", &i, k_aspects, 2))
+            g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
+        section("PERFORMANCE");
+        i = rate_get();
+        if (combo("Frame rate", rate_help, &i, k_rates, 6)) rate_set(i);
         rows_overlay();
-        if (button_row("Advanced", "Fullscreen, window behaviour, internal resolution and the colour sliders.", g_disp_adv ? "Hide" : "Show"))
-            g_disp_adv = !g_disp_adv;
-        if (g_disp_adv) {
-            section("ADVANCED");
-            row_fullscreen(win);
-            toggle("Remember window size", "Open the window at the size it had when you last closed it.", &g_settings.remember_window);
-            toggle("Pause in background", "The game stops while its window is not in front.", &g_settings.pause_unfocused);
-            {   // (issue #6: ultrawide)
-                static const char *const k_wide[] = {"Fill the screen", "16:9 with bars"};
-                int i = g_settings.aspect == ASPECT_ORIGINAL ? 1 : 0;
-                if (combo("Wide screens", "On a screen wider than 16:9 (21:9, 32:9): the race fills its whole width, the HUD "
-                          "and menus stay 16:9 in the middle. 16:9 with bars: the game's own picture, black bars at the sides.",
-                          &i, k_wide, 2))
-                    g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
-            }
-        }
+        section("WINDOW");
+        toggle("Remember window size", "Reuse the last window size on launch.", &g_settings.remember_window);
+        toggle("Pause in background", "Pause while using another window.", &g_settings.pause_unfocused);
         break;
     }
     case P_CONTROLS: {
         section("YOUR CONTROLLER");
         fast_pad_diagram(ImGui::GetContentRegionAvail().x);
+        section("DRIVING");
+        combo("Auto accelerate", drive_help, &g_settings.auto_accel, k_drive, 3);
         section("CONTROLLER");
         toggle("Vibration", "Controller rumble from the game.", &g_settings.rumble);
         static const char *const str[] = {"25%", "50%", "75%", "100%"};
@@ -855,10 +830,12 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     case P_GENERAL: {
         section("SOUND");
         int pct = (int)(g_settings.volume * 100 + 0.5f);
-        if (slider("Master volume", "Volume of everything the game plays.", &pct, 0, 100)) g_settings.volume = pct / 100.0f;
+        if (slider("Master volume", "Volume of everything the game plays.", &pct, 0, 200)) g_settings.volume = pct / 100.0f;
         static const char *const outs[] = {"Stereo", "5.1 surround"};
         i = g_settings.audio_out == AUDIO_OUT_51;
-        if (combo("Speakers", "Speaker layout of the game's sound.", &i, outs, 2)) g_settings.audio_out = i ? AUDIO_OUT_51 : AUDIO_OUT_STEREO;
+        if (combo("Output", "Speaker layout of the game's sound.", &i, outs, 2)) g_settings.audio_out = i ? AUDIO_OUT_51 : AUDIO_OUT_STEREO;
+        toggle("Movie audio", "Play sound in movies.", &g_settings.movie_audio);
+        toggle("Menu sounds", "Play sounds while navigating the menu.", &g_settings.menu_sounds);
         section("FOLDERS");
         if (button_row("Data folder", "Settings, saves and the shader cache live here.", "Open")) open_folder(rt_data_root());
         if (button_row("Game files folder", "The extracted game this build runs from.", "Open")) open_folder(g_root);
@@ -882,11 +859,9 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     switch (page) {
     case P_DISPLAY: {
         section("GRAPHICS");
-        static const char *const gmodes[] = {"Quality (recommended)", "Pure", "Performance"};
-        combo("Graphics mode", "The game's own graphics mode - set here, it replaces the one in the game's options. Quality: "
-              "full detail, races drawn smaller and upscaled to your screen size. Pure: races drawn at full size with no "
-              "upscaling - the heaviest. Performance: the lightest, least detail.",
-              &g_settings.fusion_mode, gmodes, 3);
+        combo("Graphics mode", mode_help, &g_settings.fusion_mode, k_modes, 3);
+        i = res_get();
+        if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, 6)) res_set(i);
         {
             char adv[160];
             bool warn;
@@ -898,16 +873,17 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         fsrdl_rows();
         // Anti-aliasing follows the upscaler, shown only: FSR smooths edges itself (SMAA on top only softens), plain
         // Bilinear gets SMAA (user 2026-12-10)
-        g_settings.antialias = ups_get() == 1 ? AA_SMAA : AA_OFF;
+        g_settings.antialias = g_settings.upscaler == UPSCALE_BILINEAR ? AA_SMAA : AA_OFF;
         info_row("Anti-aliasing", g_settings.antialias == AA_SMAA ? "SMAA (with Bilinear)" : "Done by the upscaler", C_TEXT);
-        toggle("Motion blur", "The game's blur while you move. It is drawn at half resolution, so turn it off for a sharper picture at speed.", &g_settings.motion_blur);
+        section("EFFECTS");
+        toggle("Motion blur", "Blur fast movement.", &g_settings.motion_blur);
+        toggle("Vignette", "Darken the edges of the picture.", &g_settings.vignette);
+        toggle("Chromatic aberration", "Add colour fringes near the edges.", &g_settings.chromatic_aberration);
         section("COLOUR");
-        static const char *const prof[] = {"Default", "Vivid", "Racing", "Realistic", "Cinematic"};
-        combo("Colour profile", "The look of the picture. Vivid: richer colours. Racing: punchy contrast and cool whites. Realistic: natural, slightly muted. Cinematic: deeper shadows, warm.", &g_settings.colour_profile, prof, 5);
+        combo("Colour profile", "Choose a palette for the picture.", &g_settings.colour_profile, k_look, 5);
+        if (button_row("Fine tuning", "Adjust brightness, gamma and saturation.", g_disp_adv ? "Hide" : "Show"))
+            g_disp_adv = !g_disp_adv;
         if (g_disp_adv) {
-            section("ADVANCED");
-            i = res_get();
-            if (combo("Internal resolution", "The size the game is rendered at. 100% is at least the game's native 1080p; lower is faster and softer.", &i, k_res, 6)) res_set(i);
             slider("Brightness", "Makes the whole picture lighter or darker, on top of the colour profile.", &g_settings.colour_brightness, 50, 150);
             slider("Gamma", "Lifts or deepens the mid tones and shadows without changing black and white.", &g_settings.colour_gamma, 50, 150);
             slider("Saturation", "How strong the colours are. 0% is black and white.", &g_settings.colour_saturation, 0, 200);
@@ -1389,7 +1365,10 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 ImGui::PopID();
                 if (i == page) dl->AddRectFilled(ImVec2(at.x, at.y + sz.y - 5 * S), ImVec2(at.x + sz.x, at.y + sz.y), C_ACC);
                 else if (hov) dl->AddRectFilled(at, ImVec2(at.x + sz.x, at.y + sz.y), C_ROW);
-                text(F_nav, i == page || hov ? C_TEXT : IM_COL32(170, 174, 186, 255), ImVec2(at.x + (sz.x - text_w(F_nav, k_pages[i])) * 0.5f, at.y + (sz.y - F_nav->FontSize) * 0.5f - 3 * S), k_pages[i]);
+                float left = at.x + (sz.x - text_w(F_nav, k_pages[i]) - 38*S) * 0.5f;
+                ImU32 tc = i == page || hov ? C_TEXT : IM_COL32(170, 174, 186, 255);
+                fusion_icon(k_pages[i], ImVec2(left, at.y+17*S), 27*S, i == page ? C_ACC : tc);
+                text(F_nav, tc, ImVec2(left + 38*S, at.y + (sz.y - F_nav->FontSize)*0.5f - 3*S), k_pages[i]);
             }
             dl->AddLine(ImVec2(0, 100 * S), ImVec2(ds.x, 100 * S), C_LINE);
             float x0 = 80 * S, y0 = 124 * S, w = ds.x - 160 * S, h = ds.y - y0 - bar_h - 10 * S;

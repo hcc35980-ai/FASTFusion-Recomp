@@ -23,6 +23,9 @@ static uint64_t input_buttons_now(void);
 
 bool menu_is_open(void) { return false; }
 Settings g_settings;
+pthread_mutex_t g_klock = PTHREAD_MUTEX_INITIALIZER;
+static bool fusion;
+bool game_is_las(void) { return !fusion; }
 KEvent *kernel_create_event_pair(uint32_t *w, uint32_t *r) { abort(); }
 KSharedMem *kernel_create_shared_memory(uint64_t size, void (*on_map)(KSharedMem *), uint32_t *handle) { abort(); }
 Service *service_new(const char *n, ServiceHandler h, void *state) { abort(); }
@@ -59,7 +62,8 @@ static void axis(SDL_JoystickID id, int a, int16_t v) {
 }
 static uint64_t south(void) { return pad_bits(SDL_GAMEPAD_BUTTON_SOUTH); }
 
-int main(void) {
+int main(int argc, char **argv) {
+    fusion = argc == 2 && !strcmp(argv[1], "--fusion");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     const char *off[] = {SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_IOKIT, SDL_HINT_JOYSTICK_MFI, SDL_HINT_JOYSTICK_RAWINPUT,
                          SDL_HINT_JOYSTICK_WGI, SDL_HINT_JOYSTICK_GAMEINPUT, SDL_HINT_JOYSTICK_DIRECTINPUT,
@@ -94,9 +98,15 @@ int main(void) {
     assert(input_active_pad() == p2 && pad_lx == 0);
     button(p2, SDL_GAMEPAD_BUTTON_SOUTH, false);
     axis(p1, SDL_GAMEPAD_AXIS_LEFTX, 0);
-    // a clear stick push on port 1 while port 2 rests does
+    // Fusion assigns each controller a player. After the first press, the
+    // other player's stick must stay on player 2 even when player 1 rests.
     axis(p1, SDL_GAMEPAD_AXIS_LEFTY, -32768);
-    assert(input_active_pad() == p1 && pad_ly > 32000);
+    if (fusion) {
+        assert(input_active_pad() == p2 && pad_ly == 0);
+        assert(xpad_slot(SDL_GetGamepadFromID(p1)) == 1);
+    } else {
+        assert(input_active_pad() == p1 && pad_ly > 32000);
+    }
     axis(p1, SDL_GAMEPAD_AXIS_LEFTY, 0);
     button(p2, SDL_GAMEPAD_BUTTON_SOUTH, true);
     assert(input_active_pad() == p2);

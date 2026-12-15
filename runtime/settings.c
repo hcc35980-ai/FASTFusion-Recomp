@@ -61,6 +61,8 @@ Settings g_settings = {
     .shader_prep = true,
     .shader_wait = true,
     .motion_blur = true,
+    .vignette = true,
+    .chromatic_aberration = true,
     .colour_brightness = 100,
     .colour_gamma = 100,
     .colour_saturation = 100,
@@ -262,6 +264,10 @@ void settings_load(void) {
             for (int i = 1; i < N_FPS_CORNERS; i++)
                 if (!strcmp(val, corners[i])) g_settings.fps_corner = i;
         }
+        else if (!strcmp(key, "fusion_fps_cap")) {
+            int n = atoi(val);
+            g_settings.fusion_fps_cap = n >= 30 && n < 60 ? n : 0;
+        }
         else if (!strcmp(key, "frame_interp")) g_settings.frame_interp = atoi(val) != 0;
         else if (!strcmp(key, "metal_hud")) g_settings.metal_hud = atoi(val) != 0;
         else if (!strcmp(key, "resolution")) {  // (auto: never chosen, the GPU's default)
@@ -328,6 +334,8 @@ void settings_load(void) {
         else if (!strcmp(key, "shader_wait")) g_settings.shader_wait = atoi(val) != 0;
         else if (!strcmp(key, "update_check")) g_settings.update_check = atoi(val) != 0;
         else if (!strcmp(key, "motion_blur")) g_settings.motion_blur = atoi(val) != 0;
+        else if (!strcmp(key, "vignette")) g_settings.vignette = atoi(val) != 0;
+        else if (!strcmp(key, "chromatic_aberration")) g_settings.chromatic_aberration = atoi(val) != 0;
         else if (!strcmp(key, "graphics_mode")) g_settings.fusion_mode = !strcmp(val, "pure") ? 1 : !strcmp(val, "performance") ? 2 : 0;
         else if (!strcmp(key, "colour_profile")) g_settings.colour_profile = atoi(val) >= 0 && atoi(val) < 5 ? atoi(val) : 0;
         else if (!strcmp(key, "colour_brightness")) g_settings.colour_brightness = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
@@ -446,6 +454,7 @@ void settings_save(void) {
         fprintf(f, "fps_corner = %s\n", corners[c > 0 && c < N_FPS_CORNERS ? c : FPS_TOP_LEFT]);
         fprintf(f, "fps_advanced = %d\n", g_settings.fps_advanced);
     }
+    fprintf(f, "fusion_fps_cap = %d\n", g_settings.fusion_fps_cap);
     fprintf(f, "frame_interp = %d\n", g_settings.frame_interp);
 #ifdef __APPLE__
     fprintf(f, "metal_hud = %d\n", g_settings.metal_hud);
@@ -489,6 +498,7 @@ void settings_save(void) {
     fprintf(f, "pause_unfocused = %d\nremember_window = %d\n", g_settings.pause_unfocused, g_settings.remember_window);
     fprintf(f, "shader_prep = %d\nshader_wait = %d\n", g_settings.shader_prep, g_settings.shader_wait);
     fprintf(f, "update_check = %d\nmotion_blur = %d\ndesktop_shortcut = %d\n", g_settings.update_check, g_settings.motion_blur, g_settings.desktop_shortcut);
+    fprintf(f, "vignette = %d\nchromatic_aberration = %d\n", g_settings.vignette, g_settings.chromatic_aberration);
     fprintf(f, "graphics_mode = %s\n", g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : "quality");
     fprintf(f, "colour_profile = %d\ncolour_brightness = %d\ncolour_gamma = %d\ncolour_saturation = %d\n", g_settings.colour_profile,
             g_settings.colour_brightness, g_settings.colour_gamma, g_settings.colour_saturation);
