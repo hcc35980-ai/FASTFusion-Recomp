@@ -98,7 +98,12 @@ bool upd_http_get(const std::wstring &url, std::string *body, FILE *out, long lo
     HINTERNET s = WinHttpOpen(L"FASTFusion-Recomp", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET c = s ? WinHttpConnect(s, host, uc.nPort, 0) : NULL;
     HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
-    if (r) WinHttpSetTimeouts(r, 10000, 10000, 20000, 30000);
+    // The release asset redirects to a different host. Allow the connection and
+    // first byte more time than the small background version check.
+    if (r) {
+        if (out && !pct) WinHttpSetTimeouts(r, 30000, 60000, 30000, 60000);
+        else WinHttpSetTimeouts(r, 10000, 10000, 20000, 30000);
+    }
     if (r && WinHttpSendRequest(r, L"Accept: application/vnd.github+json, application/octet-stream\r\n", (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(r, NULL)) {
         DWORD code = 0, sz = sizeof code;
@@ -109,16 +114,23 @@ bool upd_http_get(const std::wstring &url, std::string *body, FILE *out, long lo
             ok = true;
             for (;;) {
                 DWORD n = 0;
-                if (!WinHttpReadData(r, buf.data(), (DWORD)buf.size(), &n)) { ok = false; break; }
+                if (!WinHttpReadData(r, buf.data(), (DWORD)buf.size(), &n)) {
+                    fprintf(stderr, "[download] read failed after %lld bytes (WinHTTP %lu)\n", got, GetLastError());
+                    ok = false;
+                    break;
+                }
                 if (!n) break;
                 if (body) { if (body->size() + n > (8u << 20)) { ok = false; break; } body->append(buf.data(), n); }
                 if (out && fwrite(buf.data(), 1, n, out) != n) { ok = false; break; }
                 got += n;
                 if (out && total > 0) (pct ? *pct : g_upd_pct) = (int)(got * 100 / total);
             }
-            if (ok && out && total > 0 && got != total) ok = false;
-        }
-    }
+            if (ok && out && total > 0 && got != total) {
+                fprintf(stderr, "[download] expected %lld bytes, received %lld\n", total, got);
+                ok = false;
+            }
+        } else fprintf(stderr, "[download] HTTP status %lu\n", code);
+    } else fprintf(stderr, "[download] request failed (WinHTTP %lu)\n", GetLastError());
     if (r) WinHttpCloseHandle(r);
     if (c) WinHttpCloseHandle(c);
     if (s) WinHttpCloseHandle(s);
@@ -348,7 +360,8 @@ bool upd_popup() {
     } else {
         int pct = g_upd_pct.load();
         char line[96];
-        snprintf(line, sizeof line, st == UPD_DOWNLOADING ? "Downloading...  %d%%" : st == UPD_INSTALLING ? "Installing...  %d%%" : "Done. Starting again...", pct);
+        if (st == UPD_DOWNLOADING && pct == 0) snprintf(line, sizeof line, "Waiting for download...");
+        else snprintf(line, sizeof line, st == UPD_DOWNLOADING ? "Downloading...  %d%%" : st == UPD_INSTALLING ? "Installing...  %d%%" : "Done. Starting again...", pct);
         text(F_body, C_TEXT, ImVec2(x, y), line);
         y += 50 * S;
         dl->AddRectFilled(ImVec2(x, y), ImVec2(x + W, y + 16 * S), IM_COL32(255, 255, 255, 30));
