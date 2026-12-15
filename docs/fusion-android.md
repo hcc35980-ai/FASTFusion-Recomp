@@ -4,7 +4,7 @@
 
 Race with touch controls, gyro steering or a controller. This ARM64 release needs Android 11 or newer, Vulkan 1.3 and a mid- to high-end phone. Tested on Snapdragon 8 Elite.
 
-[**Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher with Android export**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip)
+[**Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher with Android export**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip)
 
 ## What's new on mobile
 
@@ -22,12 +22,12 @@ On the 2688 × 1216 test phone, the launcher estimated a 1176 × 532 base 3D vie
 
 ## Set up Android with the Windows launcher
 
-1. Download the [Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip) and [Android APK](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk). Extract the ZIP to a new folder on your PC and open **FAST Fusion.exe**.
+1. Download the [Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip) and [Android APK](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk). Extract the ZIP to a new folder on your PC and open **FAST Fusion.exe**.
 2. Select your own FAST Fusion 1.4 game files. Wait for the first Windows build to finish. On the Play screen, choose **Build for Android → Build game pack**. If you have Windows 1.0.1, open **Settings → Game** to find **Build for Android**. Keep the launcher open until it says **Ready to copy**.
 3. Choose **Open folder**. Copy **FAST Fusion-Android.fastpack** from Downloads to your phone’s Downloads folder using USB or LocalSend. Allow at least 9 GB free on the phone before copying.
 4. Install and open the APK. Tap **Select game pack** and choose the local .fastpack. Wait for **Game files ready**, then tap **Play**. The first launch prepares shaders. On the Snapdragon 8 Elite test phone this took about 83 seconds, then about 9 seconds on the next launch. Timings vary by device.
 
-**Upgrading from Preview 1?** Install the new APK over the preview and build a fresh pack with Windows v1.0.1. The old pack uses a different code ID. Keep your pack private. No game data is included in the downloads.
+**Upgrading from Preview 1?** Install the new APK over the preview and build a fresh pack with Windows v1.0.2. The old pack uses a different code ID. Keep your pack private. No game data is included in the downloads.
 
 ## Android gameplay gallery
 
@@ -59,7 +59,7 @@ Automated Time Attack runs reached the end of lap three on all 15 tracks across 
 
 - **Unsupported test device.** The Adreno 619 phone lacked Vulkan 1.3 on its stock driver. It rebooted during testing and showed severe graphics errors at reduced load with an alternate driver. The reboot cause is unknown.
 - **Still to verify.** Physical Bluetooth controllers, multiplayer and other GPU families. Controller connection and disconnection used a virtual gamepad.
-- **Other platforms.** [Windows remains stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip). The [Linux AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) is experimental. Physical Steam Deck testing is pending.
+- **Other platforms.** [Windows remains stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip). The [Linux AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) is experimental. Physical Steam Deck testing is pending.
 
 ## Touch controls
 

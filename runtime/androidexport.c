@@ -10,7 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -211,9 +213,19 @@ bool androidexport_run(const char *game_dir, const AndroidExportOpts *o, char *w
         snprintf(why, why_size, "%s", o->cancelled && o->cancelled() ? "Cancelled." : "couldn't write the game pack (is the disk full?)");
         return false;
     }
-    remove(o->out_pack);
-    if (rename(tmp, o->out_pack) != 0) {
-        snprintf(why, why_size, "couldn't write %s", o->out_pack);
+    // Keep the previous pack until the completed sibling file can replace it.
+    if (o->cancelled && o->cancelled()) {
+        remove(tmp);
+        snprintf(why, why_size, "Cancelled.");
+        return false;
+    }
+#ifdef _WIN32
+    bool replaced = MoveFileExA(tmp, o->out_pack, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    bool replaced = rename(tmp, o->out_pack) == 0;
+#endif
+    if (!replaced) {
+        snprintf(why, why_size, "Could not save the pack. Close any app using the file and check folder permissions.");
         remove(tmp);
         return false;
     }

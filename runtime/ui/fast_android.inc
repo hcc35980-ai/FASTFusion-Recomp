@@ -87,7 +87,7 @@ void android_pack_popup() {
             line(165, "Copy FAST Fusion-Android.fastpack to Downloads on your phone.", C_TEXT);
             line(239, "Open the Android app and tap Select game pack.", C_DIM);
         } else if (state == BLD_FAILED) {
-            line(110, "The game pack could not be completed.", C_TEXT);
+            line(110, g_and_cancel ? "Build cancelled" : "The game pack could not be completed.", C_TEXT);
             ImGui::SetCursorScreenPos(ImVec2(x,p.y+164*S));
             ImGui::BeginChild("pack-error", ImVec2(910*S,145*S));
             ImGui::TextWrapped("%s", message.c_str());

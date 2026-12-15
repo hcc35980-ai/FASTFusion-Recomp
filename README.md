@@ -6,7 +6,7 @@
 
 <p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip"><b>Windows x64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk"><b>Android ARM64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage"><b>Linux (Experimental)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.1">Release notes</a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a></p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip"><b>Windows x64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk"><b>Android ARM64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage"><b>Linux (Experimental)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.2">Release notes</a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a></p>
 
 ## Android
 
@@ -26,7 +26,7 @@ Captured on a Snapdragon 8 Elite phone. The on-screen buttons stay visible while
 
 Once the Windows launcher shows **Game files ready**, select **Build for Android → Build game pack** on the Play screen. On Windows 1.0.1, use **Settings → Game → Build for Android**. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
-[**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
+[**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
 
 ## PC features
 
@@ -68,9 +68,11 @@ Once the Windows launcher shows **Game files ready**, select **Build for Android
 > [!NOTE]
 > This fork builds on [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai. Both projects rely extensively on AI-assisted development and human testing.
 
-## [Windows 1.0.1 · Updater fix](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.1)
+## [Windows 1.0.2 · Build for Android from the Play screen](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.2)
 
-If an older standalone launcher stalls at 0%, close it and [download the Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip). Open the extracted **FASTFusion** folder and copy its contents into the folder containing **FAST Fusion.exe**. Replace matching files and keep the existing folders, saves and settings. RecompLauncher users can update through RecompLauncher.
+Choose **Build for Android** on the Play screen, then **Build game pack**. When the pack is ready, select **Open folder**. If the launcher cannot replace an existing pack, it keeps your previous copy.
+
+If an older standalone launcher stalls at 0%, close it and [download the Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip). Open the extracted **FASTFusion** folder and copy its contents into the folder containing **FAST Fusion.exe**. Replace matching files and keep the existing folders, saves and settings. RecompLauncher users can update through RecompLauncher.
 
 Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from 1.0.0 still work.
 
@@ -79,7 +81,7 @@ Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from
 - **Android** adds touch racing, gyro steering and automatic controller detection. The Windows launcher builds the phone pack directly.
 - **Unlimited Boost** is under **Game → Quick settings** on all three platforms. Switch it on before launching a practice session. Results and progress are discarded. In-game changes require a restart.
 - **Windows** includes high-refresh output, the restored Alpine Trust slopes, reduced shadow artifacts on Guriin Paaku and the full countdown ring.
-- **Linux (Experimental)** opens the launcher from a single [AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage). See the [Linux and Steam Deck guide](docs/fusion-linux.md).
+- **Linux (Experimental)** opens the launcher from a single [AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage). See the [Linux and Steam Deck guide](docs/fusion-linux.md).
 
 **Test results.** Windows testing used a Radeon RX 9070 XT. Tempesta reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
 
@@ -98,7 +100,7 @@ Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from
 
 ## Quick start on Windows
 
-Using Linux? [Download the experimental AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) and follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
+Using Linux? [Download the experimental AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) and follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
 
 1. **Download** `FASTFusion-v<version>-Windows-x64.zip` from the
    [Releases page](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest) and unpack it anywhere.
