@@ -2,12 +2,20 @@
 
 This x86-64 build uses native SDL3 and Vulkan. It requires AVX2, glibc 2.38 or newer, libstdc++ providing GLIBCXX_3.4.32 or newer, and a Vulkan 1.3 driver. The archive contains the host and local compiler. You supply your own extracted FAST Fusion 1.4 folder.
 
-## First launch
+## AppImage setup
+
+1. Download the [Linux x86-64 AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage). In Properties, allow the file to run as a program.
+2. Open it in Desktop Mode. FAST Fusion's own launcher handles folder selection and settings. Select your extracted 1.4 folder, let the first build finish and choose Play. Keep that folder writable and in place.
+3. On Steam Deck, add the AppImage to Steam as a non-Steam game, leave compatibility tools off and choose a gamepad layout. For the Performance default on a new profile outside Gaming Mode, pass `--deck`.
+
+If your distribution cannot mount AppImages, run `./FASTFusion-v0.2.0-Linux-x86_64.AppImage --appimage-extract-and-run`. RecompLauncher extracts AppImages and starts AppRun. The embedded manifest leaves setup to FAST Fusion and keeps managed saves, settings and logs under RecompLauncher's data folder. Standalone profiles stay separate.
+
+## Alternative tar archive
 
 1. Extract the archive on a Linux filesystem that permits executable files and file locks. Keep the entire FAST-Fusion folder together. Allow several GB of free space for the first build.
 2. On Steam Deck, switch to Desktop Mode and start `Play-Deck.sh`. On other Linux systems, start `Play-Fusion.sh`. If necessary, enable the executable permission in Properties. Select the folder containing both `exefs` and `romfs`. Leave the window open while the one-time build completes.
 3. Select Play. Press both shoulder buttons together at the title screen. The start screen supports controller navigation.
-4. On Steam Deck, add `Play-Deck.sh` as a non-Steam game, leave compatibility tools off and use a gamepad layout. Return to Gaming Mode. After setup, the optional launch argument `--direct` skips straight to the game. Remove it to return to settings.
+4. On Steam Deck, add `Play-Deck.sh` as a non-Steam game, leave compatibility tools off and use a gamepad layout. Return to Gaming Mode and launch without extra arguments to see the settings screen first.
 
 A fresh profile uses Performance mode with `Play-Deck.sh` or when Steam supplies `SteamDeck=1`. To select that default explicitly on first launch, pass `--deck` first. Existing settings take priority. For a lighter load, use the Display page to try 75% internal resolution. The integrated temporal resolve runs without the optional Windows FidelityFX libraries.
 
@@ -34,6 +42,7 @@ python -m PyInstaller --noconfirm --clean --distpath build/helper --workpath bui
 bash tools/fetch_zig.sh
 make -j4 B=portable DEPS=/absolute/path/to/deps portable/lasrecomp
 bash tools/linux/fusion-portable.sh portable/lasrecomp build/dist
+bash tools/linux/fusion-appimage.sh build/dist/FAST-Fusion-Linux-x86_64.tar.gz
 ```
 
 Use the small shared SDL and LGPL FFmpeg configurations in `tools/linux/build_deps.sh` for the dependency prefix. The package step needs patchelf, binutils and tar. It checks library resolution, refuses unexpected dependencies and excludes player files. For local development with a full distro FFmpeg installation, the make command alone builds a runnable host. Set up the generator and compiler as above and use the same `lasgen`, `zig` and `gamelib-src` layout as the packaging script.
