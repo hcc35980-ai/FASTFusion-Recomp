@@ -12,15 +12,33 @@
 
 Slide up from Gas to lock acceleration. Choose Buttons for edge lean or Touch zones for a two-second hold to lean. Add gyro steering to either layout. Try **Game → Unlimited Boost** for practice without saving results.
 
-| Port Genkai on Snapdragon 8 Elite | Mobile graphics presets |
+### Racing on Android
+
+Captured on a Snapdragon 8 Elite phone. The on-screen buttons stay visible while racing.
+
+| Port Genkai · Boost | Vanilla Haze · Sunset turn |
 |:---:|:---:|
-| ![Touch controls](docs/fusion/android/port-genkai.jpg) | ![Quality preset](docs/fusion/android/settings.jpg) |
+| ![Blue boost trail on the Port Genkai straight](docs/fusion/android/port-genkai.jpg) | ![Banking into the sunset on Vanilla Haze](docs/fusion/android/vanilla-haze.jpg) |
+| **Zenshoh Habitat · City lights** | **Mori Icepark · Boost** |
+| ![Racing under purple lights on Zenshoh Habitat](docs/fusion/android/zenshoh-habitat.jpg) | ![Boosting through the covered straight on Mori Icepark](docs/fusion/android/mori-icepark.jpg) |
+
+[Mobile graphics presets](docs/fusion/android/settings.jpg) · [Quality mode with performance overlay](docs/fusion/android/quality.jpg)
 
 Open **Settings → Game → Build for Android** in the Windows launcher to prepare your own FAST Fusion 1.4 files. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
 [**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
 
 ## PC features
+
+### Racing on Windows
+
+| Alpine Trust · Snowy slopes | Canyon · Banked turn |
+|:---:|:---:|
+| ![Snow-covered hillside beside the track on Alpine Trust](docs/fusion/images/v020-alpine.jpg) | ![Taking the high line above the canyon](docs/fusion/images/race-canyon-3.jpg) |
+| **Forest · High-speed straight** | **Tunnel · Energy pickups** |
+| ![Speed lines through the forest](docs/fusion/images/race-forest-2.jpg) | ![Energy pickups inside the green tunnel](docs/fusion/images/race-tunnel-2.jpg) |
+
+### Display and controls
 
 | 4K output and ultrawide support | 120 FPS with Display refresh |
 |:---:|:---:|
