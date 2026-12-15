@@ -227,15 +227,19 @@ void vk_wait_seq(uint64_t seq) {
     uint64_t t0 = SDL_GetTicksNS();
     extern void rq_watch(const char *what, uint64_t arg);
     rq_watch("vkWaitSemaphores (GPU submission)", seq);
-    VkResult r = vkWaitSemaphores(g_vk.dev, &wi, 10ull * 1000000000ull);
+    // On a software Vulkan device the first race submission includes CPU
+    // compilation and rasterization. Keep a finite wait and never recycle
+    // resources on timeout. Hardware GPUs keep their existing deadline.
+    unsigned timeout_s = g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 90 : 10;
+    VkResult r = vkWaitSemaphores(g_vk.dev, &wi, timeout_s * 1000000000ull);
     rq_watch(NULL, 0);
     uint64_t waited = SDL_GetTicksNS() - t0;  // (the game thread's fence waits and the render thread's: atomic sums)
     __atomic_fetch_add(&stat_wait_ns, waited, __ATOMIC_RELAXED);
     __atomic_fetch_add(&cum_wait, waited, __ATOMIC_RELAXED);
     wait_account(waited);
     // Callers recycle command buffers and allocations after this returns; a timeout is not completion.
-    if (r == VK_TIMEOUT) FATAL("[vk] GPU did not finish submission %llu within 10 s; stopping before reusing in-flight resources\n",
-                              (unsigned long long)seq);
+    if (r == VK_TIMEOUT) FATAL("[vk] GPU did not finish submission %llu within %u s; stopping before reusing in-flight resources\n",
+                              (unsigned long long)seq, timeout_s);
     else if (r == VK_SUCCESS) cq_resolve_done(seq);  // (the game reads its timing counters after waiting)
     else {
         extern void vk_devlost_dump(void);
@@ -1597,6 +1601,29 @@ static void linear_rt_readback(NvnTexture *t) {
     rec_CmdCopyImageToBuffer(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, rb[k].buf, 1, &c);
 }
 
+// Fusion maps the linear R16 height map immediately after loading a track to find
+// the terrain bounds. The delayed exposure readback cannot serve a one-off pass.
+// Leaving the pool zeroed makes both bounds 512 and culls the nearby slopes.
+static void readback_linear_height(NvnTexture *t) {
+    if (!t || !(t->flags & 0x40) || t->format != 0x06 || t->addr < HEAP_BASE ||
+        t->layout.levels != 1 || t->layout.layers != 1 || t->layout.depth != 1) return;
+    TexBackend *b = t->backend;
+    uint64_t row = (uint64_t)t->width * sizeof(uint16_t);
+    if (!b || !b->image || b->format != VK_FORMAT_R16_UNORM || b->samples != 1 ||
+        b->width != t->width || b->height != t->height || t->stride < row) return;
+
+    VkSpan out = vk_readback(row * t->height);
+    VkBufferImageCopy region = {.bufferOffset = out.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                .imageExtent = {t->width, t->height, 1}};
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    rec_CmdCopyImageToBuffer(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &region);
+    wait_why = "linear height readback";
+    renderer_flush();
+    for (uint32_t y = 0; y < t->height; y++)
+        memcpy((void *)(uintptr_t)(t->addr + y * t->stride), (uint8_t *)out.ptr + y * row, row);
+}
+
 static void vk_end_pass_at(int line) {
     if (!in_pass) return;
     if (prof && line < 4096) prof_end_line[line]++;
@@ -1604,6 +1631,7 @@ static void vk_end_pass_at(int line) {
     in_pass = false;
     if (st.rt.ncolor == 1 && st.rt.color[0] && (st.rt.color[0]->flags & 0x50) && st.rt.color[0]->width * st.rt.color[0]->height <= 64 * 64)
         linear_rt_readback(st.rt.color[0]);
+    if (pass_rt.ncolor == 1) readback_linear_height(pass_rt.color[0]);
     if (g_debug_frame && pass_rt.ncolor && pass_rt.color[0] && pass_rt.color[0]->backend) {
         char path[256];
         static uint64_t debug_pass_frame = ~0ull;
@@ -2073,7 +2101,7 @@ typedef struct {
     bool vs_uses_vid;
     _Atomic int state;  // 0 building, 1 ready, 2 failed
     uint64_t prep_vh, prep_fh;  // (prepared programs: their code hashes, for LARECOMP_PREP_CHECK)
-    uint64_t fs_rt_hash;        // (LARECOMP_VK_SHADER_STATS: the fragment hash the GPU profile shows)
+    uint64_t fs_rt_hash;        // fragment ID for draw-time effects, debug filters and GPU profiles
     ShaderFp fp[2];             // (stale-program detector, shader_prep.h; compute: [0]; touched by the replay only)
     struct PipeMemo *pmemo;     // (render thread) draw_'s pipeline key memo for this program
     bool reuse;                 // set reuse (stage_set): some uniform buffers are dynamic, sets are kept while their contents repeat
@@ -2421,6 +2449,18 @@ static bool key_memo_on(void) {
     return key_memo;
 }
 
+static uint64_t hmix(uint64_t h, const void *p, size_t n) {
+    const uint8_t *b = p;
+    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 0x100000001B3ull; }
+    return h;
+}
+
+// The fragment code is immutable for a compiled program. Capture its runtime
+// ID once, including for prepared programs whose source goes away after prep.
+static uint64_t fragment_id(uint64_t fs) {
+    return fs ? hmix(1469598103934665603ull, (const void *)(uintptr_t)(fs + 0x30), 0x200) : 0;
+}
+
 static Prog *get_program_(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey);
 static Prog *get_program(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey) {
     static struct { uint64_t code[2]; ShaderKey vkey; uint8_t rt[8]; uint32_t gen; Prog *prog; } m;
@@ -2476,6 +2516,7 @@ static Prog *get_program_(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey) {
     }
     p->vkey = *vkey;
     p->fkey = *fkey;
+    p->fs_rt_hash = fragment_id(p->code[1]);
     run_translate(translate_program, p);
     return p;
 }
@@ -2706,12 +2747,6 @@ static uint64_t hash_words(uint64_t h, const void *p, size_t n) {
     return h ^ (h >> 32);
 }
 
-static uint64_t hmix(uint64_t h, const void *p, size_t n) {
-    const uint8_t *b = p;
-    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 0x100000001B3ull; }
-    return h;
-}
-
 static VkPrimitiveTopology topo_class_base(uint8_t c) {
     return c == 0 ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : c == 1 ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 }
@@ -2755,6 +2790,8 @@ static void pipe_key_fill(PipeKey *k, Prog *pr, const PipeIn *in, const VkFormat
             continue;
         }
         l->attr_fmt[i] = vertex_format_supported(vertex_format(fmt));
+        if (g_debug_frame) LOG("[draw]   attr %d raw %#x fmt %#x stream %u off %u -> vk %u stride %u\n", i, a, fmt, stream, off,
+                               l->attr_fmt[i], stream < in->nstream ? in->stream[stream][0] : 0);
         l->attr_off[i] = off;
         l->attr_bind[i] = stream;
         l->used_streams |= 1u << stream;
@@ -2891,7 +2928,7 @@ static void build_pipeline(void *arg) {
     extern __thread char g_stats_label[128];
     if (g_shader_stats) {  // (LARECOMP_VK_SHADER_STATS: the shaders by code address and the fs hash the GPU profile shows)
         uint64_t fa = k->prog->code[1];
-        uint64_t fh = k->prog->fs_rt_hash ? k->prog->fs_rt_hash : fa ? hmix(1469598103934665603ull, (const void *)(uintptr_t)(fa + 0x30), 0x200) : 0;
+        uint64_t fh = k->prog->fs_rt_hash;
         snprintf(g_stats_label, sizeof g_stats_label, "vs %llx fs %llx fsh %016llx", (unsigned long long)k->prog->code[0],
                  (unsigned long long)fa, (unsigned long long)fh);
     }
@@ -4119,6 +4156,43 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     if ((si->cbuf_dynamic & (1u << k)) && r.size) size = r.size > 0x10000 ? 0x10000 : r.size;
     if (size > r.size && r.size) size = r.size;
     if (size < 16) size = 16;
+    // Fusion projects a 480x270 image onto the narrow start gantry. Only
+    // the middle ~44% of the image is visible. Fit the sweep (including
+    // its outer marker) and digit there. Keep the logo, GO and bloom quad
+    // at their own scales. The per-object matrix starts in the same place
+    // for all three parts of the ring. Leave the guest's data untouched.
+    if (stage == 0 && size >= 64 && size <= 288 &&
+        ((k == 5 && r.size == 192 && g_cur_fs_hash == 0x4595698b507883afull) ||
+         (k == 3 && r.size == 288 && g_cur_fs_hash == 0x59f5357bc1768969ull)) &&
+        st.rt.ncolor == 1 && st.rt.color[0] && st.rt.color[0]->format == 0x3d &&
+        st.rt.color[0]->width == 480 && st.rt.color[0]->height == 270) {
+        static uint64_t ring_frame = ~0ull;
+        static NvnTexture *ring_target;
+        extern uint64_t renderer_exec_frame(void);
+        uint64_t frame = renderer_exec_frame();
+        if (k == 5) ring_target = st.rt.color[0], ring_frame = frame;
+        if (frame == ring_frame && st.rt.color[0] == ring_target) {
+            float model[72];
+            memcpy(model, (const void *)(uintptr_t)r.addr, size);
+            if (k == 5 || (model[13] == 10.0f && model[0] == model[5])) {
+                for (int j = 0; j < 12; j++) model[j] *= k == 5 ? 0.335f : 0.415f;
+                return ubo_span(vk_transient_copy(model, size, 256), size);
+            }
+        }
+    }
+    // Fusion's two depth-aware AO filters receive a one-texel UV step in
+    // CB3.xy. When the R8 target grows, that step skips pixels and leaves the
+    // sampling grid visible on slopes. Use adjacent output texels and keep
+    // the depth weights and guest buffer unchanged.
+    if (stage == 1 && k == 3 && g_cur_fs_hash == 0xa73668c824cfc7f3ull &&
+        st.rt.ncolor == 1 && st.rt.color[0] && st.rt.color[0]->format == 1 &&
+        size == 32 && (pass_sx > 1 || pass_sy > 1)) {
+        float filter[8];
+        memcpy(filter, (const void *)(uintptr_t)r.addr, sizeof filter);
+        if (pass_sx > 1) filter[0] /= pass_sx;
+        if (pass_sy > 1) filter[1] /= pass_sy;
+        return ubo_span(vk_transient_copy(filter, sizeof filter, 256), sizeof filter);
+    }
     // snapshot: later CPU writes must not leak in. Shared by the draws of one submission binding the same range:
     // within a command list nothing writes guest memory (no inline UpdateUniformBuffer: that writes through below
     // and drops the shared copies).
@@ -6780,7 +6854,7 @@ static bool renderer_prepare_(const ShaderRec *r, const ShaderBlob *vsb, const S
         p->vkey = vkey;
         p->fkey = fkey;
         p->prep_vh = r->vs, p->prep_fh = r->fs;
-        p->fs_rt_hash = hmix(1469598103934665603ull, (const void *)(uintptr_t)(p->code[1] + 0x30), 0x200);
+        p->fs_rt_hash = fragment_id(p->code[1]);
         bool ok = translate_program_now(p);
         if (ok) {  // (LARECOMP_SAVE_MSL: named by the profile's fragment hash, prepared programs having no addresses)
             save_glsl(p->vi->msl, p->fs_rt_hash, "pvs");
@@ -7436,6 +7510,21 @@ static bool hud_bars_clear(void) {  // (false: not at the window's image yet, e.
 }
 
 static void draw(CmdRec *r, bool indexed) {
+    {   // LARECOMP_WATCH_VS=<code address hex> (debug): log draws whose program has that stage code
+        static uint64_t w = ~0ull; static int n;
+        if (w == ~0ull) { const char *e = getenv("LARECOMP_WATCH_VS"); w = e ? strtoull(e, NULL, 16) : 0; }
+        if (w && st.program && n < 60)
+            for (int k = 0; k < 6; k++)
+                if (st.program->stages[k].code_addr == w) {
+                    n++;
+                    LOG("[watch] frame %llu draw %s op %u x %llx %llx %llx %llx %llx rt %ux%u\n", (unsigned long long)renderer_exec_frame(),
+                        indexed ? "elements" : "arrays", r->op, (unsigned long long)r->x[0], (unsigned long long)r->x[1],
+                        (unsigned long long)r->x[2], (unsigned long long)r->x[3], (unsigned long long)r->x[4],
+                        st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->width : st.rt.depth ? st.rt.depth->width : 0,
+                        st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->height : st.rt.depth ? st.rt.depth->height : 0);
+                    break;
+                }
+    }
     {   // Shadows Off (output_scale_shadow_off): nothing is drawn into the game's shadow map
         NvnTexture *d = st.rt.depth;
         if (d && output_scale_shadow_off() &&
@@ -7480,6 +7569,7 @@ static void draw_(CmdRec *r, bool indexed) {
                     v->csize[i] = st.program->stages[i].const_size;
                 }
                 v->vkey = vkey; v->fkey = fkey; v->fp[0] = pr->fp[0]; v->fp[1] = pr->fp[1];
+                v->fs_rt_hash = pr->fs_rt_hash;  // same fragment code, integer sampler variant
                 v->uint_tex = sm;
                 pr->svar = v; pr->svar_mask = sm;
                 LOG("[vk] program %llx/%llx: stencil-read variant (textures %#x)\n", (unsigned long long)v->code[0], (unsigned long long)v->code[1], sm);
@@ -7548,11 +7638,11 @@ static void draw_(CmdRec *r, bool indexed) {
     snap_apply(0, pr->vi->ssbo_read);  // (overlap) the storage slots the shaders read: a copy where the CPU rewrites the range
     snap_apply(1, pr->fi->ssbo_read);
     {   // fragment-shader hash: interior backdrop detection (widescreen), skip lists, item twinkle (renderer.m)
-        static uint64_t last_fs, last_hash;
+        static uint64_t last_fs;
+        uint64_t last_hash = pr->fs_rt_hash;
         uint64_t fs = st.program->stages[1].code_addr;
         if (fs != last_fs) {
             last_fs = fs;
-            last_hash = fs ? hmix(1469598103934665603ull, (const void *)(uintptr_t)(fs + 0x30), 0x200) : 0;
             extern bool g_debugrec_on;
             extern void debugrec_note_fs(uint64_t hash);
             if (g_debugrec_on && last_hash && (st.color_state[0] & 1)) debugrec_note_fs(last_hash);  // (debug mode: a blended shader new mid-race -> a frame dump)
@@ -7594,6 +7684,20 @@ static void draw_(CmdRec *r, bool indexed) {
         if ((cam && st.rt.depth && st.rt.depth->width >= 640 && renderer_format_is_depth(st.rt.depth->format)) || level)
             wx_depth = st.rt.depth, wx_depth_frame = renderer_exec_frame(), wx_zn = st.depth_range[0][0],
             wx_zf = st.depth_range[0][1], wx_dm1 = nvn_depth_mode() == 0;
+    }
+    {   // LARECOMP_WATCH_SEPTEX=1 (debug): draws whose vertex stage reads separate textures (FAST Fusion's terrain)
+        static int on = -1, n;
+        if (on < 0) on = getenv("LARECOMP_WATCH_SEPTEX") != NULL;
+        if (on && pr->vi && n < 400) {
+            int b = 0;
+            for (int i = 0; i < pr->vi->ntex && i < 64; i++) b += pr->vi->tex[i].bindless;
+            if (b && ((renderer_exec_frame() % 300) < 2 || g_debug_frame)) {
+                n++;
+                LOG("[watch] frame %llu vs %llx fs %llx vs-bindless %d/%d count %llu inst %llu\n", (unsigned long long)renderer_exec_frame(),
+                    (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr, b,
+                    pr->vi->ntex, (unsigned long long)(indexed ? r->x[2] : r->x[2]), (unsigned long long)(indexed ? r->x[6] : r->x[4]));
+            }
+        }
     }
     if (g_debug_frame) debug_draw(pr, r, indexed);
     snow_cover_check(r, indexed, pr);  // (the snow on the ground: its stencil marks, the cover after the opaque draws)
@@ -8161,6 +8265,14 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
         (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,
         pr->vi->cbuf_mask, pr->fi->cbuf_mask, st.rt.ncolor);
     for (int i = 0; i < st.rt.ncolor; i++) if (st.rt.color[i]) LOG(" %ux%u/f%#x@%p/%llx", st.rt.color[i]->width, st.rt.color[i]->height, st.rt.color[i]->format, (void *)st.rt.color[i], (unsigned long long)st.rt.color[i]->addr);
+    if (pr->vi->attr_mask == 1 && st.nattrib) {  // (debug: a single attribute's format and its first vertices)
+        uint32_t a0 = st.attrib[0], s0 = (a0 >> 8) & 0x1F, st0 = s0 < st.nstream ? st.stream[s0][0] : 0;
+        Range v = s0 < 16 ? st.vbuf[s0] : (Range){0};
+        LOG(" [attr0 raw %#x stride %u vb %llx size %llu:", a0, st0, (unsigned long long)v.addr, (unsigned long long)v.size);
+        if (v.addr && st0 && v.size >= 4ull * st0)
+            for (int k = 0; k < 4; k++) LOG(" %08x", *(const uint32_t *)(uintptr_t)(v.addr + (uint64_t)k * st0 + (a0 >> 13)));
+        LOG("]");
+    }
     if (st.rt.depth) LOG(" d%#x %p/%llx", st.rt.depth->format, (void *)st.rt.depth, (unsigned long long)st.rt.depth->addr);
     LOG(" | vp %.0f %.0f %.0f %.0f | attrs %#x blend %#x ds %02x%02x%02x poly %02x%02x chmask %08x\n", st.viewport[0][0], st.viewport[0][1],
         st.viewport[0][2], st.viewport[0][3], pr->vi->attr_mask, st.color_state[0], st.ds[0], st.ds[1], st.ds[2], st.poly[0], st.poly[1],
@@ -8209,6 +8321,23 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
             LOG("[draw]   fcb%d %llx size %u:", c, (unsigned long long)st.ubuf[1][c - 3].addr, (unsigned)st.ubuf[1][c - 3].size);
             for (int k = 0; k < 192 && k * 4 < (int)st.ubuf[1][c - 3].size; k++) LOG(" %.6g", u[k]);
             LOG("\n");
+        }
+    }
+    for (int sg = 0; sg < 2; sg++) {  // (debug) every texture each stage reads: where its handle comes from, what it is
+        const ShaderInfo *si_ = sg ? pr->fi : pr->vi;
+        for (int i = 0; si_ && i < si_->ntex && i < 64; i++) {
+            ShaderTexture *q = (ShaderTexture *)&si_->tex[i];
+            NvnTexture *t = shader_texture_object(sg, q);
+            LOG("[draw]   %cs t%d off %#x bindless %d smp %#x type %u arr %d img %d -> %ux%u tg %u f%#x\n", sg ? 'f' : 'v', i,
+                q->handle_offset, q->bindless, q->bindless_offset, q->type, q->is_array, q->is_image, t ? t->width : 0,
+                t ? t->height : 0, t ? t->target : 0, t ? t->format : 0);
+            if (t && t->format == 0x6 && t->addr) {  // (debug) the height map's bytes in guest memory
+                const uint16_t *h = (const uint16_t *)(uintptr_t)t->addr;
+                size_t nn = (size_t)t->width * t->height;
+                uint32_t mn = 65535, mx = 0; size_t nz = 0;
+                for (size_t k = 0; k < nn; k++) { uint16_t v = h[k]; if (v < mn) mn = v; if (v > mx) mx = v; nz += v != 0; }
+                LOG("[draw]     r16 at %llx: min %u max %u nonzero %zu of %zu\n", (unsigned long long)t->addr, mn, mx, nz, nn);
+            }
         }
     }
     for (int i = 0; i < pr->fi->ntex && i < 64; i++) {  // fragment textures: guest size / format, allocation, scale
@@ -9567,7 +9696,7 @@ static void exec_list(uint64_t handle, int depth) {
                 ind_stale = false;
             }
             static int nlog;
-            if (getenv("LARECOMP_LOG_INDIRECT") && nlog++ < 200)
+            if (g_debug_frame || (getenv("LARECOMP_LOG_INDIRECT") && nlog++ < 200))
                 LOG("[vk] indirect %s prim %llu type %llu ib %llx at %p: %u %u %u %d %u\n", el ? "elements" : "arrays",
                     (unsigned long long)r->x[0], (unsigned long long)(el ? r->x[1] : 0), (unsigned long long)(el ? r->x[2] : 0),
                     (void *)d, d ? d[0] : 0, d ? d[1] : 0, d ? d[2] : 0, d ? (int)d[3] : 0, d && el ? d[4] : 0);
