@@ -630,7 +630,10 @@ static void load_fonts(void) {
     char baloo[1024];
     if (const char *f = getenv("LARECOMP_MENU_FONT")) strlcpy(baloo, f, sizeof baloo);  // (test) another weight / face
     // FAST RMX: its launcher's face (Bahnschrift, Windows' own) in place of the rounded Baloo
-    bool fast_face = !game_is_las() && !getenv("LARECOMP_MENU_FONT") && access("C:/Windows/Fonts/bahnschrift.ttf", R_OK) == 0;
+    bool fast_face = false;
+#ifdef _WIN32
+    fast_face = !game_is_las() && !getenv("LARECOMP_MENU_FONT") && access("C:/Windows/Fonts/bahnschrift.ttf", R_OK) == 0;
+#endif
     if (fast_face) strlcpy(baloo, "C:/Windows/Fonts/bahnschrift.ttf", sizeof baloo);
     if (fast_face || getenv("LARECOMP_MENU_FONT") || rt_resource("Baloo2-SemiBold.ttf", "third_party/fonts/Baloo2/Baloo2-SemiBold.ttf", baloo, sizeof baloo)) {
         g_menu_font = io.Fonts->AddFontFromFileTTF(baloo, 39, &cfg, i18n_glyph_ranges());
@@ -736,9 +739,60 @@ static void metal_hud_restart_popup(float scale) {
 }
 #endif
 
+// Same values and setting mappings as the launcher's Display page.
+extern "C" bool game_is_fusion(void);
+#include "fast_display.inc"
+
+static void fusion_display_options(void) {
+    using namespace FusionDisplay;
+    bool fs = g_settings.fullscreen;
+    opt_section("Screen");
+    if (opt_toggle("Fullscreen", &fs, true, "Use the whole display. F11 also switches between windowed and fullscreen.")) {
+        g_settings.fullscreen = fs;
+        g_want_fullscreen_apply.store(true);
+    }
+    int a = g_settings.aspect == ASPECT_ORIGINAL;
+    if (opt_choice("Aspect ratio", &a, k_aspects, 2, 0, "Choose how to use the extra space on a wide display."))
+        g_settings.aspect = a ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
+    opt_toggle("Remember window size", &g_settings.remember_window, false, "Reuse this window size at launch.");
+    opt_toggle("Pause in background", &g_settings.pause_unfocused, false, "Pause while using another window.");
+
+    opt_section("Performance");
+    int i = rate_get();
+    if (opt_choice("Frame rate", &i, k_rates, 6, 1, rate_help)) rate_set(i);
+    i = overlay_get();
+    if (opt_choice("Performance overlay", &i, k_overlay, 3, 0, "Show FPS alone or include frame times and GPU usage.")) overlay_set(i);
+    i = g_settings.fps_corner >= FPS_TOP_LEFT && g_settings.fps_corner < N_FPS_CORNERS ? g_settings.fps_corner - 1 : 0;
+    if (opt_choice("Overlay position", &i, k_places, 4, 0, "Choose a corner for the performance overlay.")) {
+        g_settings.fps_corner = i + 1;
+        if (g_settings.show_fps != FPS_OFF) g_settings.show_fps = i + 1;
+    }
+
+    opt_section("Graphics");
+    opt_choice("Graphics mode", &g_settings.fusion_mode, k_modes, 3, 0, mode_help);
+    i = res_get();
+    if (opt_preview("Internal resolution", &i, k_res, 6, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);
+    i = ups_get();
+    if (opt_preview("Upscaler", &i, k_ups, 3, 0, "Scale the rendered image to the window. AMD FSR 1 adds sharpening.")) ups_set(i);
+    opt_section("Effects");
+    opt_toggle("Motion blur", &g_settings.motion_blur, true, "Blur fast movement.");
+    opt_toggle("Vignette", &g_settings.vignette, true, "Darken the edges of the picture.");
+    opt_toggle("Chromatic aberration", &g_settings.chromatic_aberration, true, "Add colour fringes near the edges.");
+    opt_section("Colour");
+    opt_choice("Colour profile", &g_settings.colour_profile, k_look, 5, 0, "Choose a palette for the picture.");
+    auto adjust = [](const char *label, int *val, int lo, int hi, const char *help) {
+        float f = (float)*val;
+        if (opt_slider(label, &f, (float)lo, (float)hi, 1, 100, "%.0f%%", help)) *val = (int)f;
+    };
+    adjust("Brightness", &g_settings.colour_brightness, 50, 150, "Adjust overall brightness.");
+    adjust("Gamma", &g_settings.colour_gamma, 50, 150, "Adjust midtones without moving the black or white point.");
+    adjust("Saturation", &g_settings.colour_saturation, 0, 200, "Adjust colour intensity.");
+}
+
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
+    if (game_is_fusion()) { fusion_display_options(); opt_end(); return; }
     opt_section("Display");
     // FAST RMX: the rows that are Link's Awakening's own (its wide view, shadows, 30 / 60 areas...) are left out
     const bool las = game_is_las();
@@ -1023,7 +1077,7 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section("Volume");
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
+    if (opt_slider(game_is_fusion() ? "Master volume" : "Volume", &pct, 0, 200, 5, 100, "%g%%",
                    "The game's volume. 100% is normal, higher is louder."))
         g_settings.volume = pct / 100.0f;
     opt_choice("Output", &g_settings.audio_out, g_audio_outs, N_AUDIO_OUTS, AUDIO_OUT_STEREO,
@@ -1593,7 +1647,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
     else
         for (int i : order) {
             if (i == 6 && !game_is_las()) continue;  // (Gameplay: Link's Awakening's own options)
-            tabs[ntabs++] = {names[i], i, in_game || i != 5};
+            tabs[ntabs++] = {i == 0 && game_is_fusion() ? LN("Display") : names[i], i, in_game || i != 5};
         }
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;

@@ -40,6 +40,10 @@ static ssize_t test_write(int fd, const void *p, size_t n, off_t off) {
 #include "../runtime/services/fs.c"
 #undef pwrite
 #undef fsync
+Settings g_settings;
+static bool is_fusion_test;
+bool game_is_fusion(void) { return is_fusion_test; }
+void fusion_scripts_read(void *data, uint64_t offset, uint64_t size) {}
 const char *g_romfs_dir;
 int rt_romfs_files;
 uint64_t rt_romfs_bytes;

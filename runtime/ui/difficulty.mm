@@ -55,6 +55,7 @@ extern "C" void difficulty_frame(void) {}
 extern "C" void input_apply_background(void);  // hle/input.c
 
 extern "C" bool game_is_las(void);
+extern "C" bool game_is_fusion(void);
 extern "C" void general_draw(float scale) {
     const bool las = game_is_las();  // (FAST RMX: without the rows that are Link's Awakening's own)
     opt_begin("##general", scale);
@@ -86,6 +87,13 @@ extern "C" void general_draw(float scale) {
         if (opt_preview("Remove tilt-shift blur", &rb, oo, 2, 0,
                         "Turns off the tilt-shift blur at the top and bottom of the screen."))
             g_settings.blur_removal = rb, settings_save();
+    }
+    if (game_is_fusion()) {
+        opt_section("Shaders");
+        opt_toggle("Preload shaders", &g_settings.shader_prep, true, "Prepare previously seen shaders on the next launch.");
+        opt_toggle("Wait for shaders", &g_settings.shader_wait, true, "Wait for compilation to avoid missing objects.");
+        opt_end();
+        return;
     }
     // (from Video, user 2026-11-12; a phone's window is the screen, and the app in the background is paused anyway)
     if (!PLAT_TOUCH && opt_toggle("Pause on focus lost", &g_settings.pause_unfocused, false,

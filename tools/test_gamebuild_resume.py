@@ -22,6 +22,9 @@ if not (MINIZ/'.fetched').exists():
     subprocess.run(['bash', str(ROOT/'tools/fetch_miniz.sh')], check=True)
 BRIDGE = r'''
 #include "platform.h"
+#include "game_addresses.h"
+// The scheduler fixture uses a synthetic build ID and the generic generator.
+extern "C" const GameVersion *game_version_of(const char *) { return nullptr; }
 #include <chrono>
 #include <thread>
 #include <filesystem>

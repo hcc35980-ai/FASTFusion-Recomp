@@ -34,6 +34,10 @@ void menu_toggle(void);  // menu.mm
 #endif
 }
 
+#include "fast_display.inc"
+extern "C" bool game_is_fusion(void);
+extern "C" void input_apply_background(void);
+
 // ------------------------------------------------------------------ Configure inputs: what's on it
 // (LAS Menu: its buttons, then the shortcuts that open it - Open menu was a category of its own, user 2026-11-18)
 enum { CAT_BUTTONS, CAT_TRIGGERS, CAT_STICKS, CAT_DPAD, CAT_LAS, N_CAT };
@@ -396,15 +400,22 @@ extern "C" void controls_tab_draw(float scale) {
     opt_child_end();
     }
 
+    const bool fusion = game_is_fusion();
+    if (fusion) {
+        opt_section("Driving");
+        opt_choice("Auto accelerate", &g_settings.auto_accel, FusionDisplay::k_drive, 3, 0, FusionDisplay::drive_help);
+    }
     opt_section("Controller");
-    opt_toggle("Rumble", &g_settings.rumble, true, "Controller vibration.");
+    if (fusion && opt_toggle("Background input", &g_settings.bg_input, false, "Keep the controller active while using another window."))
+        input_apply_background();
+    opt_toggle(fusion ? "Vibration" : "Rumble", &g_settings.rumble, true, "Controller vibration.");
     {
         static const char *const pct[] = {LN("25%"), LN("50%"), LN("75%"), LN("100%")};
         int i = g_settings.rumble_strength / 25 - 1;
         if (i < 0 || i > 3) i = 3;
         opt_child_begin(g_settings.rumble);
-        if (!g_settings.rumble) opt_disable_next(), opt_needs_next("Rumble");
-        if (opt_choice("Intensity", &i, pct, 4, 3, "How strong the vibration is.", false))
+        if (!g_settings.rumble) opt_disable_next(), opt_needs_next(fusion ? "Vibration" : "Rumble");
+        if (opt_choice(fusion ? "Vibration strength" : "Intensity", &i, pct, 4, 3, "How strong the vibration is.", false))
             g_settings.rumble_strength = (i + 1) * 25;
         opt_child_end();
     }

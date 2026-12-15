@@ -24,6 +24,8 @@ extern "C" {
 #include "osk.h"
 #include "plastic.h"
 
+#include "fast_icons.inc"
+extern "C" bool game_is_fusion(void);
 static float g_scale = 1;
 static std::string g_desc_hover, g_desc_focus, g_desc_shown;  // this frame's hovered / selected row, and the last shown
 static std::string g_desc_first;  // the page's first row (shown until a row is selected or hovered)
@@ -145,6 +147,12 @@ void opt_section(const char *title) {
     if (g_collect) return;
     std::string t = i18n_upper(L(title));
     if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + 1) ImGui::Dummy(ImVec2(0, 10 * g_scale));
+    if (game_is_fusion()) {
+        float h = ImGui::GetFontSize();
+        fusion_icon(t.c_str(), ImGui::GetCursorScreenPos(), h, IM_COL32(255, 63, 134, 255));
+        ImGui::Dummy(ImVec2(h, h));
+        ImGui::SameLine(0, 9 * g_scale);
+    }
     ImGui::TextColored(plastic_col(plastic_theme().section), "%s", t.c_str());
 }
 
