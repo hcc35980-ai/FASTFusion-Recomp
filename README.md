@@ -1,5 +1,7 @@
 <h1 align="center"><img src="docs/fusion/icon.png" width="36" alt=""> FAST Fusion Recomp</h1>
 
+<p align="center"><a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+
 <p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows, Android and Linux (Experimental).</p>
 
 ![Ultrawide race at 3440 × 1440 with the 120 FPS counter, centered HUD and AUTO indicator](docs/fusion/images/v020-ultrawide.jpg)
@@ -172,8 +174,6 @@ Every key and button can be changed under SETTINGS > CONTROLS.
 Only the game with its 1.4 update is supported (main program build ID `E76E60EF...`). The first release without the update, and other versions, are refused with a clear message.
 
 ## RecompLauncher
-
-<a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 The Windows release carries a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp) can install the game,
 ask for your `.nup`, run the one-time setup and show frame rate, graphics, effects, auto accelerate and other settings. Under RecompLauncher all data goes to its
