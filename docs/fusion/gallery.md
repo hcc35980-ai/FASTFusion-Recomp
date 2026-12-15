@@ -17,10 +17,10 @@
 | ![General settings with Preload shaders and cache controls](images/v020-general.png) | ![FAST Fusion launcher at 1280 × 800 showing Play, Settings and Quit](images/v020-linux.png) |
 | **Preload shaders** moves work to startup to reduce hitches during a race. The Vulkan renderer also reuses shader IDs to save CPU time. | The **AppImage** opens this launcher first. Choose your game folder, review settings and press **Play**. New Steam Deck profiles default to Performance. |
 
-| Alpine Trust terrain | Start countdown |
+| Original gameplay · All 15 tracks tested | Unlock every track and add coins anytime |
 |:---:|:---:|
-| ![Snowy hills supporting the trees beside the track on Alpine Trust](images/v020-alpine.jpg) | ![Full circular countdown around the number two above the starting grid](images/v020-countdown.jpg) |
-| The renderer now draws the missing slopes under trees and rocks. The update also reduces the moving shadow grid on Guriin Paaku. | The countdown now fits inside the overhead sign. The ring stays visible around all three numbers. |
+| ![All 15 courses on the Time Attack selection screen](images/track-select.jpg) | ![Game tab with Unlock all and Add 1 million under Quick Settings](images/v020-progress.png) |
+| The test driver finished **all 15 Time Attack tracks** on Windows. **Ultrawide support** widens the view and keeps the original HUD centered, [as shown at 3440 × 1440](images/v020-ultrawide.jpg). | In **Settings → Game**, select **Unlock all** for every track, cup, league and ship. Press **Add 1 million** as often as you like, up to **2 billion coins**. |
 
 ## Original captures
 
@@ -60,9 +60,13 @@
 |:---:|:---:|
 | ![Main menu](images/main-menu.jpg) | ![The game's own Options with Graphics set to Quality](images/options-graphics.jpg) |
 
-| Time Attack selection | Vehicle selection |
+| Vehicle selection | Race start |
 |:---:|:---:|
-| ![Track select](images/track-select.jpg) | ![Machine select](images/machines.jpg) |
+| ![Machine select](images/machines.jpg) | ![The complete countdown ring above the starting grid](images/v020-countdown.jpg) |
+
+| Snow-covered terrain | AppImage first launch |
+|:---:|:---:|
+| ![Restored trackside slopes under the trees on Alpine Trust](images/v020-alpine.jpg) | ![FAST Fusion asks for an extracted folder on Linux](images/v020-setup.png) |
 
 ### Earlier Windows launcher
 
