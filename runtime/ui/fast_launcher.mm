@@ -1220,7 +1220,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
         while (SDL_PollEvent(&e)) {
             if (screen == SCR_SETTINGS && page == P_CONTROLS && bind_capture_event(&e)) continue;
             ImGui_ImplSDL3_ProcessEvent(&e);
-            if (e.type == SDL_EVENT_QUIT) { settings_save(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
+            if (e.type == SDL_EVENT_QUIT) { settings_save(); and_stop(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
         }
         SDL_GetWindowSizeInPixels(win, &pw, &ph);
         if (ph > 0 && fabsf(ph / 1080.0f - font_s) > 0.04f * font_s) {  // (the window's size changed: fonts at the new one)
@@ -1310,8 +1310,16 @@ extern "C" const char *fast_launcher_run(const char *root) {
             text(F_body, C_DIM, ImVec2(x + 2 * S, 300 * S), "Native PC build of the Nintendo Switch 2 game, recompiled from your own copy.");
             bool has_upd = g_upd_state == UPD_AVAILABLE;
             std::string upd_item = "UPDATE TO " + upd_tag();
-            const char *items[4] = {ready ? "PLAY" : busy ? "SETTING UP..." : "SET UP GAME", "SETTINGS", has_upd ? upd_item.c_str() : "QUIT", "QUIT"};
-            const int NI = has_upd ? 4 : 3;
+            const char *items[5] = {ready ? "PLAY" : busy ? "SETTING UP..." : "SET UP GAME", "SETTINGS"};
+            int NI = 2;
+#if FAST_ANDROID_EXPORT
+            const int android_item = ready ? NI : -1;
+            if (ready) items[NI++] = "BUILD FOR ANDROID";
+#endif
+            const int update_item = has_upd ? NI : -1;
+            if (has_upd) items[NI++] = upd_item.c_str();
+            const int quit_item = NI;
+            items[NI++] = "QUIT";
             static int sel;
             if (sel >= NI) sel = NI - 1;
             int act = -1;
@@ -1337,8 +1345,12 @@ extern "C" const char *fast_launcher_run(const char *root) {
             ImGui::PopItemFlag();
             if (act == 0) want = true;
             else if (act == 1) screen = SCR_SETTINGS, page = P_DISPLAY;
-            else if (act == 2 && has_upd) upd_start_install();
-            else if (act >= 2) quit = true;
+#if FAST_ANDROID_EXPORT
+            else if (act >= 0 && act == android_item) ImGui::OpenPopup("Build for Android##export");
+            android_pack_popup();
+#endif
+            if (act >= 0 && act == update_item) upd_start_install();
+            else if (act == quit_item) quit = true;
             // the game files, bottom left: ready (a green tick), or what is still to do
             float sy = ds.y - 150 * S;
             const ImU32 good = IM_COL32(110, 230, 150, 255), warn = IM_COL32(255, 200, 90, 255);
@@ -1428,7 +1440,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
             nav_end();
             if (back) bind_capture_cancel(), settings_save(), screen = SCR_TITLE;  // (settings are kept as they are changed)
         }
-        if (quit) { settings_save(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
+        if (quit) { settings_save(); and_stop(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
         static bool unlock_test = getenv("LARECOMP_LAUNCHER_UNLOCK") != NULL;  // (test) press "Unlock everything"
         if (unlock_test) unlock_test = false, fast_unlock_all();
         static bool coins_test = getenv("LARECOMP_LAUNCHER_COINS") != NULL;  // (test) press "Add 1 million"
@@ -1459,7 +1471,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)vk_frame_cmd());
         bool shot = shot_at && !upd_now && ++frame == shot_at;
         vk_frame_end(shot ? "build/launcher.png" : NULL);
-        if (shot) { build_stop(); exit(0); }
+        if (shot) { and_stop(); build_stop(); exit(0); }
     }
     bind_capture_cancel();
     settings_save();

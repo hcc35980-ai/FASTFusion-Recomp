@@ -24,7 +24,7 @@ Captured on a Snapdragon 8 Elite phone. The on-screen buttons stay visible while
 
 [Mobile graphics presets](docs/fusion/android/settings.jpg) · [Quality mode with performance overlay](docs/fusion/android/quality.jpg)
 
-Open **Settings → Game → Build for Android** in the Windows launcher to prepare your own FAST Fusion 1.4 files. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
+Once the Windows launcher shows **Game files ready**, select **Build for Android → Build game pack** on the Play screen. On Windows 1.0.1, use **Settings → Game → Build for Android**. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
 [**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
 
@@ -177,7 +177,7 @@ The Windows release carries a `recomplauncher.json`, so [RecompLauncher](https:/
 ask for your `.nup`, run the one-time setup and show frame rate, graphics, effects, auto accelerate and other settings. Under RecompLauncher all data goes to its
 `recompdata` folder.
 
-For Android, run the Windows launcher and use **Settings → Game → Build for Android**. The Android app imports the resulting .fastpack. See the [phone setup guide](docs/fusion-android.md).
+For Android, select **Build for Android** on the Windows launcher’s Play screen or under **Settings → Game**. The Android app imports the resulting .fastpack. See the [phone setup guide](docs/fusion-android.md).
 
 The Linux AppImage includes a separate manifest. RecompLauncher extracts the AppImage and runs `AppRun`, which opens the FAST Fusion launcher for setup and play. Your standalone profile stays separate.
 

@@ -23,7 +23,7 @@ On the 2688 × 1216 test phone, the launcher estimated a 1176 × 532 base 3D vie
 ## Set up Android with the Windows launcher
 
 1. Download the [Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.1-Windows-x64.zip) and [Android APK](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.1/FASTFusion-v1.0.0-Android-arm64.apk). Extract the ZIP to a new folder on your PC and open **FAST Fusion.exe**.
-2. Select your own FAST Fusion 1.4 game files. Wait for the first Windows build to finish. Open **Settings → Game** and choose **Build for Android → Build game pack**. Keep the launcher open until it says **Ready to copy**.
+2. Select your own FAST Fusion 1.4 game files. Wait for the first Windows build to finish. On the Play screen, choose **Build for Android → Build game pack**. If you have Windows 1.0.1, open **Settings → Game** to find **Build for Android**. Keep the launcher open until it says **Ready to copy**.
 3. Choose **Open folder**. Copy **FAST Fusion-Android.fastpack** from Downloads to your phone’s Downloads folder using USB or LocalSend. Allow at least 9 GB free on the phone before copying.
 4. Install and open the APK. Tap **Select game pack** and choose the local .fastpack. Wait for **Game files ready**, then tap **Play**. The first launch prepares shaders. On the Snapdragon 8 Elite test phone this took about 83 seconds, then about 9 seconds on the next launch. Timings vary by device.
 
