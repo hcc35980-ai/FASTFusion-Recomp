@@ -784,6 +784,11 @@ static void fresh_save_default(const char *path) {
     extern bool game_is_fusion(void);
     size_t n = strlen(path);
     if (!g_save_created || !game_is_fusion() || n < 8 || strcmp(path + n - 8, "save.bin")) return;
+#if defined(__linux__) && !defined(__ANDROID__)
+    // Keep Performance on a fresh Deck profile. A subsequent --direct start
+    // bypasses the launcher's write of the selected mode into an existing save.
+    if (g_settings.fusion_mode == 2) return;
+#endif
     char pending[1200];
     snprintf(pending, sizeof pending, "%s.pending", path);
     FILE *f = fopen(pending, "rb");

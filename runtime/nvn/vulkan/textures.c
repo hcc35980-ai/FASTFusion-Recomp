@@ -601,13 +601,21 @@ static void create_image(NvnTexture *t, TexBackend *b) {
     }
 }
 
+// Offsets for the optional view trace use the module's PE or ELF base.
+#ifdef _WIN32
+extern char __ImageBase;
+#define TRACE_BASE (&__ImageBase)
+#else
+extern char __ehdr_start;
+#define TRACE_BASE (&__ehdr_start)
+#endif
 static int view_trace(void) { static int on = -1; if (on < 0) on = getenv("LARECOMP_VK_VIEW_TRACE") != NULL; return on; }
 __attribute__((noinline)) static void defer(Dead d) {
     if (ndead == cap_dead) { cap_dead = cap_dead ? cap_dead * 2 : 256; dead = realloc(dead, cap_dead * sizeof *dead); }
     d.seq = vk_pending_seq();
     if (d.view && view_trace())
-        { extern char __ImageBase; LOG("[vtrace] defer view %p seq %llu from +%llx\n", (void *)d.view, (unsigned long long)d.seq,
-              (unsigned long long)((char *)__builtin_return_address(0) - &__ImageBase)); }
+        { LOG("[vtrace] defer view %p seq %llu from +%llx\n", (void *)d.view, (unsigned long long)d.seq,
+              (unsigned long long)((char *)__builtin_return_address(0) - TRACE_BASE)); }
     dead[ndead++] = d;
 }
 
@@ -1061,8 +1069,8 @@ __attribute__((noinline)) VkImageView vk_image_view(TexBackend *b, VkImageViewTy
         if (nfail++ < 20) LOG("[vk] view failed: type %d fmt %d (image fmt %d) levels %u+%u layers %u+%u\n", type, fmt, b->format, lv0, nlv, ly0, nly);
         return VK_NULL_HANDLE;
     }
-    if (view_trace()) { extern char __ImageBase; LOG("[vtrace] create view %p tex %p %ux%u type %d fmt %d lv %u+%u ly %u+%u seq %llu from +%llx\n", (void *)v, (void *)b, b->width, b->height, type, fmt, lv0, nlv, ly0, nly,
-        (unsigned long long)vk_pending_seq(), (unsigned long long)((char *)__builtin_return_address(0) - &__ImageBase)); }
+    if (view_trace()) { LOG("[vtrace] create view %p tex %p %ux%u type %d fmt %d lv %u+%u ly %u+%u seq %llu from +%llx\n", (void *)v, (void *)b, b->width, b->height, type, fmt, lv0, nlv, ly0, nly,
+        (unsigned long long)vk_pending_seq(), (unsigned long long)((char *)__builtin_return_address(0) - TRACE_BASE)); }
     ViewEnt *e = &view_tab[slot];
     if (e->b) { defer((Dead){.view = e->view}); vk_view_gen++; }  // evict (16 probes taken)
     *e = (ViewEnt){b, k1, k2, v};

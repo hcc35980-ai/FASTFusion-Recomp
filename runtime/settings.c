@@ -219,6 +219,15 @@ void settings_load(void) {
     if (loaded) return;
     loaded = true;
     FILE *f = fopen(SETTINGS_FILE, "r");
+#if defined(__linux__) && !defined(__ANDROID__)
+    // A new Deck profile starts in the game's Performance mode. Never override
+    // a player's saved choices or force the resolution of an external display.
+    const char *deck = getenv("SteamDeck");
+    if (!f && deck && !strcmp(deck, "1")) {
+        g_settings.fusion_mode = 2;
+        LOG("[settings] Steam Deck: Performance mode for first launch\n");
+    }
+#endif
     if (!f) return;
     char line[256];
     bool tip_key = false, aspect_key = false;

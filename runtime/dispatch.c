@@ -334,6 +334,7 @@ static void *watch_thread(void *a) {
     fprintf(stderr, "[watch] page %llx released\n", (unsigned long long)watch_page);
     return NULL;
 }
+#ifdef _WIN32
 void rt_hw_watch_hit(uint64_t pc) {  // (LARECOMP_HWWATCH=<frame>:<hex address>: every write of those 4 bytes)
     extern uint64_t g_hw_watch;
     static int hits;
@@ -344,7 +345,6 @@ void rt_hw_watch_hit(uint64_t pc) {  // (LARECOMP_HWWATCH=<frame>:<hex address>:
     float f;
     memcpy(&f, &v, 4);
     fprintf(stderr, "[hwwatch] %s wrote %08x (%g) guest lr %llx chain", nm ? nm : "?", v, f, wc ? (unsigned long long)wc->x[30] : 0ull);
-#ifdef _WIN32
     if (wc) {
         uint64_t fp = wc->x[29];
         for (int d = 0; d < 7 && fp > 0x10000 && !(fp & 7); d++) {
@@ -353,9 +353,9 @@ void rt_hw_watch_hit(uint64_t pc) {  // (LARECOMP_HWWATCH=<frame>:<hex address>:
             fp = ((uint64_t *)(uintptr_t)fp)[0];
         }
     }
-#endif
     fprintf(stderr, "%c", 10);
 }
+#endif
 int g_watch_exact, g_fault_write;
 void rt_watch_rearm(void) { if (watch_page) plat_protect(watch_page, PLAT_PAGE, PLAT_PROT_NONE); }
 volatile int g_watch_stop;  // (set by the watcher's client: the watch ends, the page opens for good)

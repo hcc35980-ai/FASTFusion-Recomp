@@ -92,10 +92,26 @@ void display_defaults(SDL_Window *win) {
 void load_fonts(float s) {
     ImGuiIO &io = ImGui::GetIO();
     io.Fonts->Clear();
+#ifdef _WIN32
     const char *body = "C:/Windows/Fonts/bahnschrift.ttf", *bold = "C:/Windows/Fonts/segoeuib.ttf", *big = "C:/Windows/Fonts/impact.ttf";
+#else
+    // Arch / SteamOS, Debian and Fedora install DejaVu in different folders.
+    auto face = [](const char *file) {
+        for (const char *dir : {"/usr/share/fonts/TTF/", "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu-sans-fonts/"}) {
+            std::string path = std::string(dir) + file;
+            if (access(path.c_str(), R_OK) == 0) return path;
+        }
+        return std::string();
+    };
+    auto regular = face("DejaVuSans.ttf"), heavy = face("DejaVuSans-Bold.ttf");
+    const char *body = regular.c_str(), *bold = heavy.empty() ? body : heavy.c_str(), *big = bold;
+#endif
     auto add = [&](const char *p, float px) -> ImFont * {
         ImFont *f = access(p, R_OK) == 0 ? io.Fonts->AddFontFromFileTTF(p, px * s) : NULL;
-        return f ? f : io.Fonts->AddFontDefault();
+        if (f) return f;
+        ImFontConfig cfg;
+        cfg.SizePixels = px * s;
+        return io.Fonts->AddFontDefault(&cfg);
     };
     F_body = add(body, 27), F_small = add(body, 21), F_head = add(bold, 24), F_nav = add(body, 34), F_menu = add(body, 50);
     F_title = add(big, 68), F_big = add(big, 120);
@@ -1078,7 +1094,7 @@ extern "C" int fast_prepare(const char *game, const char *keys) {
                 prepare_say(0.04, "Copying the game files");
                 if (!ec) fs::copy(u8p(src + "/romfs"), u8p(out + "/romfs"), fs::copy_options::recursive, ec);
                 if (ec) { fprintf(stderr, "[prepare] could not copy the game files: %s\n", ec.message().c_str()); return 2; }
-                if (FILE *mk = fopen_u8(out + UNPACK_MARKER, L"wb")) fprintf(mk, "%d\n", UNPACK_VERSION), fclose(mk);  // (a copy, not stale)
+                std::ofstream(u8p(out + UNPACK_MARKER), std::ios::binary) << UNPACK_VERSION << "\n";  // (a copy, not stale)
                 set_game_folder(out);
             }
         } else set_game_folder(g);
@@ -1320,7 +1336,7 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 dl->AddPolyline(t, 3, good, 0, 4 * S);
             } else dl->AddCircleFilled(ImVec2(x + 14 * S, sy + 14 * S), 7 * S, warn);
             text(F_body, ready ? good : warn, ImVec2(x + 44 * S, sy), ready ? "Game files ready." : busy ? "Setting up your game..." : "Game files needed.");
-            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Your own FAST Fusion dump, with its 1.4 update (.nup)");
+            text(F_small, C_DIM, ImVec2(x, sy + 44 * S), ready ? g_game_msg.c_str() + (g_game_msg.compare(0, 11, "Verified - ") ? 0 : 11) : "Select your FAST Fusion 1.4 game files");
             text(F_small, C_DIM, ImVec2(x + text_w(F_small, "FAST Fusion 1.4   ") + 40 * S, sy + 44 * S), ready ? "Nintendo Switch 2" : "");
             const char *ver = fast_version();
             text(F_body, C_TEXT, ImVec2(ds.x - 150 * S - text_w(F_body, ver), sy), ver);

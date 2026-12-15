@@ -26,6 +26,13 @@
 #include "../../rt.h"
 #include "fsr.h"
 #include "record.h"
+#ifndef _WIN32
+// The FidelityFX loader shipped separately for Windows is a DLL. Keep the
+// built-in temporal resolve on other platforms, including SteamOS.
+bool vk_fsr_enabled(void) { return false; }
+bool vk_fsr_available(void) { return false; }
+bool vk_fsr_upscale(VkCommandBuffer cb, const FsrIn *in) { return false; }
+#else
 #include "../../../third_party/ffx_sdk/api/include/ffx_api.h"
 #include "../../../third_party/ffx_sdk/upscalers/include/ffx_upscale.h"
 #include "../../../third_party/ffx_sdk/api/include/vk/ffx_api_vk.h"
@@ -315,3 +322,4 @@ bool vk_fsr_upscale(VkCommandBuffer cb, const FsrIn *in) {
     rec_call(cb, run, &j, sizeof j);
     return true;
 }
+#endif

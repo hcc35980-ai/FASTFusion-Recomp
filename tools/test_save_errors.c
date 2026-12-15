@@ -105,6 +105,30 @@ int main(int argc, char **argv) {
     file(opened.objects[0], &read, &response); assert(response.result == MAKE_RESULT(2, 6001));
     close_file(opened.objects[0]);
 
+#if defined(__linux__) && !defined(__ANDROID__)
+    // The first save must retain Performance when setup selected it on Deck.
+    char slot[1200], tmp[1250], data[128];
+    snprintf(slot, sizeof slot, "%s/save.bin", argv[1]);
+    snprintf(tmp, sizeof tmp, "%s.pending", slot);
+    const char sample[] = "{\"renderModeConsole\":\"RenderMode::performance\"}";
+    FILE *f = fopen(tmp, "wb"); assert(f);
+    assert(fwrite(sample, 1, sizeof sample, f) == sizeof sample); assert(!fclose(f));
+    is_fusion_test = g_save_created = true;
+    g_settings.fusion_mode = 2;
+    fresh_save_default(slot);
+    f = fopen(tmp, "rb"); assert(f);
+    assert(fread(data, 1, sizeof data, f) == sizeof sample); fclose(f);
+    assert(!memcmp(data, sample, sizeof sample));
+    g_settings.fusion_mode = 0;
+    fresh_save_default(slot);
+    f = fopen(tmp, "rb"); assert(f);
+    const char quality[] = "{\"renderModeConsole\":\"RenderMode::quality\"}";
+    assert(fread(data, 1, sizeof data, f) == sizeof quality); fclose(f);
+    assert(!memcmp(data, quality, sizeof quality));
+    is_fusion_test = g_save_created = false;
+    unlink(tmp);
+#endif
+
     // Non-journaled mounts (SD card) keep their in-place writes and still report write errors.
     fs.journaled = false;
     opened = open_file(&mount, "/slot.bin", 2); assert(!opened.result);
