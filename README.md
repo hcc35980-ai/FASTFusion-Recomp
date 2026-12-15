@@ -25,10 +25,10 @@
 | ![General settings with Preload shaders and cache controls](docs/fusion/images/v020-general.png) | ![FAST Fusion launcher at 1280 × 800 showing Play, Settings and Quit](docs/fusion/images/v020-linux.png) |
 | **Preload shaders** moves work to startup to reduce hitches during a race. The Vulkan renderer also reuses shader IDs to save CPU time. | The **AppImage** opens this launcher first. Choose your game folder, review settings and press **Play**. New Steam Deck profiles default to Performance. |
 
-| Alpine Trust terrain | Start countdown |
+| Original gameplay · All 15 tracks tested | Unlock every track and add coins anytime |
 |:---:|:---:|
-| ![Snowy hills supporting the trees beside the track on Alpine Trust](docs/fusion/images/v020-alpine.jpg) | ![Full circular countdown around the number two above the starting grid](docs/fusion/images/v020-countdown.jpg) |
-| The renderer now draws the missing slopes under trees and rocks. The update also reduces the moving shadow grid on Guriin Paaku. | The countdown now fits inside the overhead sign. The ring stays visible around all three numbers. |
+| ![All 15 courses on the Time Attack selection screen](docs/fusion/images/track-select.jpg) | ![Game tab with Unlock all and Add 1 million under Quick Settings](docs/fusion/images/v020-progress.png) |
+| The test driver finished **all 15 Time Attack tracks** on Windows. **Ultrawide support** widens the view and keeps the original HUD centered, as shown at 3440 × 1440 above. | In **Settings → Game**, select **Unlock all** for every track, cup, league and ship. Press **Add 1 million** as often as you like, up to **2 billion coins**. |
 
 ## Notice
 
@@ -40,10 +40,10 @@
 
 ## Latest releases
 
-- **[Windows v0.2.0 · Stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0)** adds high-refresh output, matching settings in the launcher and in races, independent effects controls and the rendering fixes above.
+- **[Windows v0.2.0 · Stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0)** adds high-refresh output, matching menus and individual effects controls. It restores terrain on Alpine Trust, reduces moving shadows on Guriin Paaku and keeps the full countdown ring in view.
 - **[Linux AppImage · Preview 2](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.2)** opens the native launcher on Linux x86-64. See [Linux and Steam Deck setup](docs/fusion-linux.md) or get the [portable tar archive](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.1).
 
-**Test results.** All 15 Time Attack courses reached the finish using the test driver during Windows development on a Radeon RX 9070 XT. Tempesta also reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
+**Test results.** Windows testing used a Radeon RX 9070 XT. Tempesta reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
 
 > [!WARNING]
 > **Known issues** include [Tempesta collisions on NVIDIA](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17), [an intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23), [SDR brightness](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [setup under Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16). Some effects can be missing during the transition to the standings. [Report a problem](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues) with your GPU, driver, mode and a log from the affected run. Remove personal paths before posting.
@@ -55,7 +55,7 @@
 - **Colour and effects** include Default, Vivid, Racing, Realistic and Cinematic profiles, brightness, gamma and saturation. Toggle motion blur, vignette and chromatic aberration separately.
 - **In-game settings** open with **F1**, **Esc**, **View + Menu** or **Minus + Plus**. The launcher and overlay share the same setting names. Graphics mode changes apply the next time you select **Play**.
 - **Controllers** include Xbox, PlayStation and Switch pads with two-motor rumble. Keyboard and controller bindings are configurable.
-- **Game** offers **Unlock everything** and a **Coins** button that adds one million coins to your save. Back up your save first.
+- **Save data.** Start the game once to create a save before using the unlock or coin buttons. Back up your save before changing it.
 - **Windows setup** can unpack your original game file again if an extraction was interrupted. Standalone saves and settings stay beside the program. The launcher explains common startup failures and offers updates.
 
 ## Quick start on Windows
@@ -203,9 +203,13 @@ machine. More detail is in [docs/BUILD-windows.md](docs/BUILD-windows.md) and in
 |:---:|:---:|
 | ![Main menu](docs/fusion/images/main-menu.jpg) | ![The game's own Options with Graphics set to Quality](docs/fusion/images/options-graphics.jpg) |
 
-| Time Attack selection | Vehicle selection |
+| Vehicle selection | Race start |
 |:---:|:---:|
-| ![Track select](docs/fusion/images/track-select.jpg) | ![Machine select](docs/fusion/images/machines.jpg) |
+| ![Machine select](docs/fusion/images/machines.jpg) | ![The complete countdown ring above the starting grid](docs/fusion/images/v020-countdown.jpg) |
+
+| Snow-covered terrain | AppImage first launch |
+|:---:|:---:|
+| ![Restored trackside slopes under the trees on Alpine Trust](docs/fusion/images/v020-alpine.jpg) | ![FAST Fusion asks for an extracted folder on Linux](docs/fusion/images/v020-setup.png) |
 
 ### Earlier Windows launcher
 
