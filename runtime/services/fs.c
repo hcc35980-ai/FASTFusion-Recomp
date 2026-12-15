@@ -30,6 +30,7 @@
 #define FS_TARGET_LOCKED MAKE_RESULT(2, 7)
 #define FS_NOT_EMPTY MAKE_RESULT(2, 8)
 
+bool fusion_boost_session;
 const char *g_save_dir = "save";
 
 // ------------------------------------------------------------------ the base RomFS image
@@ -820,6 +821,12 @@ static void commit(HostFs *fs) {
     if (fs->npending) pace_hitch("a save commit");
     for (int i = 0; i < fs->npending; i++) {
         const char *path = fs->pending[i];
+        if (fusion_boost_session) {
+            // Practice uses the existing profile but never commits assisted results.
+            drop_slot(path);
+            LOG("[fusion] Unlimited Boost practice: skipped save commit\n");
+            continue;
+        }
         if (fs->failed[i]) {
             drop_slot(path);
             save_failed(fs, "dropped the failed save", path, 0);

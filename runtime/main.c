@@ -258,7 +258,15 @@ static void boot(const char *root) {
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
     loader_load(exefs);
     rando_boot();  // the chosen seed's data patches go into the freshly loaded module
+#if defined(__ANDROID__) || defined(_WIN32) || defined(__linux__)
+    {
+        extern const char *fusion_controls_revision(void), *fusion_display_revision(void), *fusion_profile_revision(void);
+        LOG("[build] components %s/%s/%s\n", fusion_controls_revision(), fusion_display_revision(), fusion_profile_revision());
+    }
+#endif
     { extern void settings_load(void); settings_load(); }
+    { extern bool game_is_fusion(void), fusion_boost_session;
+      fusion_boost_session = game_is_fusion() && g_settings.unlimited_boost; }
     kernel_init();
     dispatch_init();
 

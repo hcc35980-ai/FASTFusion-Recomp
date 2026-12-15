@@ -693,6 +693,7 @@ void reset_page(int page, SDL_Window *win) {
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
     case P_PLAY:
+        if (page == P_PLAY) g_settings.unlimited_boost = d->unlimited_boost;
         res_set(0), ups_set(0);
         g_settings.colour_profile = d->colour_profile, g_settings.colour_brightness = d->colour_brightness, g_settings.colour_gamma = d->colour_gamma, g_settings.colour_saturation = d->colour_saturation;
         g_settings.antialias = d->antialias, g_settings.motion_blur = d->motion_blur, g_settings.vignette = d->vignette, g_settings.chromatic_aberration = d->chromatic_aberration, g_settings.show_fps = d->show_fps, g_settings.fps_corner = d->fps_corner, g_settings.fps_advanced = d->fps_advanced;
@@ -743,6 +744,8 @@ static void rows_quick() {
         if (combo("Auto accelerate", drive_help, &a, k_drive, 3))
             g_settings.auto_accel = a;
     }
+    toggle("Unlimited Boost", "Practice only. Refill Boost automatically. Game progress and times are not saved while enabled.", &g_settings.unlimited_boost);
+    if (g_settings.unlimited_boost) info_row("Practice mode", "Game progress and records will not be saved.");
     static bool ask_unlock;
     static int unlocked = 2;  // (2: not pressed yet)
     static const char *const said[] = {"Could not write the save file.", "Start the game once first, so it makes a save.", "Everything was already unlocked.", "Done: every league, cup, track and vehicle is unlocked."};

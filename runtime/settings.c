@@ -358,6 +358,7 @@ void settings_load(void) {
                                                               PROMPTS_XBOX : !strcmp(val, "playstation") ? PROMPTS_PLAYSTATION : PROMPTS_AUTO;
         else if (!strcmp(key, "face_buttons_by_label")) g_settings.face_by_label = atoi(val) != 0;
         else if (!strcmp(key, "face_buttons_swap_xy")) g_settings.face_swap_xy = atoi(val) != 0;
+        else if (!strcmp(key, "unlimited_boost")) g_settings.unlimited_boost = atoi(val) == 1;
         else if (!strcmp(key, "auto_accelerate")) { int v = atoi(val); g_settings.auto_accel = v < 0 ? 0 : v > 2 ? 2 : v; }
         else if (!strcmp(key, "language")) {  // ("auto" or one of the game's codes; anything else: auto)
             // (zh-CN / zh-TW: what a settings file from before this wrote; the game reads zh-Hans / zh-Hant)
@@ -518,6 +519,7 @@ void settings_save(void) {
     fprintf(f, "prompts = %s\n", prompts[g_settings.prompts & 3]);
     fprintf(f, "face_buttons_by_label = %d\n", g_settings.face_by_label);
     fprintf(f, "face_buttons_swap_xy = %d\n", g_settings.face_swap_xy);
+    fprintf(f, "unlimited_boost = %d\n", g_settings.unlimited_boost);
     fprintf(f, "auto_accelerate = %d\n", g_settings.auto_accel);
     fprintf(f, "mirror_mode = %d\n", g_settings.mirror_mode);
     fprintf(f, "language = %s\n", g_language_codes[g_settings.language > LANG_AUTO && g_settings.language < N_LANGUAGES
@@ -577,3 +579,6 @@ bool settings_shader_prep(void) { return g_settings.shader_prep; }
 static Settings g_defaults;
 __attribute__((constructor)) static void settings_keep_defaults(void) { g_defaults = g_settings; }
 const Settings *settings_defaults(void) { return &g_defaults; }
+
+// Component revision for offline build identification.
+const char *fusion_profile_revision(void) { return "3190e74396"; }

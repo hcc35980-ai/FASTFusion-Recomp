@@ -1622,6 +1622,7 @@ extern "C" float menu_page_corner(int tab, float scale) {
 // false: nothing of the game is loaded yet - the tabs that need it are greyed out; prelaunch: the start screen's own
 // first tab, game files and fonts, drawn by launcher.mm). only: one page alone, without the tab bar (the in-game menu
 // bar's pages but Settings).
+extern "C" bool game_is_fusion(void);
 static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int only = -1000) {
     g_tabs_in_game = in_game;
     // (id: the page; -1 = Prelaunch)
@@ -1646,8 +1647,8 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
     if (only != -1000) tabs[ntabs++] = {names[only], only, true}, g_tab = only;
     else
         for (int i : order) {
-            if (i == 6 && !game_is_las()) continue;  // (Gameplay: Link's Awakening's own options)
-            tabs[ntabs++] = {i == 0 && game_is_fusion() ? LN("Display") : names[i], i, in_game || i != 5};
+            if (i == 6 && !game_is_las() && !game_is_fusion()) continue;  // (Gameplay: Link's Awakening's own options)
+            tabs[ntabs++] = {i == 6 && game_is_fusion() ? LN("Game") : i == 0 && game_is_fusion() ? LN("Display") : names[i], i, in_game || i != 5};
         }
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
@@ -1827,7 +1828,14 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
         case 3: rando_tab_draw(scale); break;
         case 4: if (warp_tab_draw(scale)) set_open(false); break;
         case 5: cheats_draw(scale); break;
-        case 6: difficulty_draw(scale); break;
+        case 6:
+            if (game_is_fusion()) {
+                opt_begin("##fusiongame", scale);
+                opt_section("Practice");
+                opt_toggle("Unlimited Boost (restart)", &g_settings.unlimited_boost, false, "Practice only. Refill Boost automatically. Progress and times are not saved. Restart the game to apply.");
+                opt_end();
+            } else difficulty_draw(scale);
+            break;
         case 11: general_draw(scale); break;
         case 7: tab_cosmetics(); break;
         case 8: controls_tab_draw(scale); break;

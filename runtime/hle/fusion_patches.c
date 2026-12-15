@@ -141,6 +141,27 @@ void rt_spin_pause(void) {
 // finish their laps. sVehicle::isBot (romfs scripts/scripts.vma, FAST Fusion 1.4) answers "no" for the player: its
 // return of 0 becomes 1. A script file that differs there is left alone. Called with each read of the file.
 void fusion_scripts_read(void *data, uint64_t offset, uint64_t size) {
+    extern bool fusion_boost_session;
+    // FAST Fusion 1.4 only. Refill phaseEnergy on the human path in processBoost.
+    // Reuse the zero in slot 8 and branch directly on isBot, freeing 14 bytes.
+    // All branch destinations and the original track files remain unchanged.
+    const uint64_t start = 0x81480, length = 0x1a8;
+    if (fusion_boost_session && offset <= start && size >= start - offset + length) {
+        uint8_t *code = (uint8_t *)data + (start - offset);
+        uint64_t digest = UINT64_C(14695981039346656037);
+        for (size_t k = 0; k < length; k++) digest = (digest ^ code[k]) * UINT64_C(1099511628211);
+        if (digest == UINT64_C(0xc799268460b41274)) {
+            memmove(code + 0x1e, code + 0x25, 28);
+            const uint8_t refill[] = {
+                0x06, 0, 0, 0x8b, 0,         // bot -> original update
+                0x26, 0, 0, 0, 0, 128, 63,  // scratch float = 1.0
+                0x31, 0, 0, 4, 0, 96, 1     // stats.phaseEnergy = scratch
+            };
+            memcpy(code + 0x3a, refill, sizeof refill);
+            code[0xe2] = 8;
+            LOG("[fusion] Unlimited Boost practice enabled\n");
+        } else LOG("[fusion] Unrecognized script version, boost unchanged\n");
+    }
     const uint64_t at = 0x901b1;
     // Fingerprint only the patch site. Reject an unfamiliar version or a partial read.
     if (!env_off("LARECOMP_AI_DRIVE") || offset > at || size < at - offset + 19) return;

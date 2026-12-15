@@ -1,12 +1,24 @@
 <h1 align="center"><img src="docs/fusion/icon.png" width="36" alt=""> FAST Fusion Recomp</h1>
 
-<p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows or try the experimental Linux build.</p>
+<p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows or try the Android and Linux previews.</p>
 
 ![Ultrawide race at 3440 × 1440 with the 120 FPS counter, centered HUD and AUTO indicator](docs/fusion/images/v020-ultrawide.jpg)
 
 <p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows (stable)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux .AppImage (preview)</b></a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp#quick-start-on-windows">Setup</a></p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest"><b>Windows (stable)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.0-linux-preview.2/FASTFusion-v0.2.0-Linux-x86_64.AppImage"><b>Linux .AppImage (preview)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.1-android-preview.1"><b>Android (preview)</b></a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp#quick-start-on-windows">Setup</a></p>
+
+## Android preview
+
+Slide up to lock Gas, lean at the edge of the steering buttons or steer with gyro. Try **Game → Unlimited Boost** for practice without saving results.
+
+| Super Hero Mode on Snapdragon 8 Elite | Mobile graphics presets |
+|:---:|:---:|
+| ![Touch controls](docs/fusion/android/hero.jpg) | ![Quality preset](docs/fusion/android/settings.jpg) |
+
+Build a pack on Windows from your own FAST Fusion 1.4 files, then import it on your phone. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
+
+[**Install the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-v0.2.1-Android-arm64.apk) · [**Get the Windows pack builder**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-Android-Pack-Builder.zip) · [Setup and eight-track gallery](docs/fusion-android.md)
 
 ## PC features
 
@@ -40,6 +52,7 @@
 
 ## Latest releases
 
+- **[Android · Preview 1](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.1-android-preview.1)** includes the APK and companion Windows pack builder.
 - **[Windows v0.2.0 · Stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0)** adds high-refresh output, matching menus and individual effects controls. It restores terrain on Alpine Trust, reduces moving shadows on Guriin Paaku and keeps the full countdown ring in view.
 - **[Linux AppImage · Preview 2](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v0.2.0-linux-preview.2)** opens the native launcher on Linux x86-64. For SteamOS and CachyOS, download the single .AppImage and enable execution in its properties. Both systems still need hardware testing. See [Linux and Steam Deck setup](docs/fusion-linux.md).
 
@@ -126,7 +139,8 @@ Every key and button can be changed under SETTINGS > CONTROLS.
 | NVIDIA DLSS | Unavailable |
 | Linux x86-64 | [Experimental native build and setup](docs/fusion-linux.md) |
 | Steam Deck | Experimental Linux profile. Hardware testing pending. |
-| macOS, Android | Not built or tested for this fork |
+| Android ARM64 | [Experimental preview and device requirements](docs/fusion-android.md) |
+| macOS | Not built or tested for this fork |
 
 Only the game with its 1.4 update is supported (main program build ID `E76E60EF...`). The first release without the update, and other versions, are refused with a clear message.
 

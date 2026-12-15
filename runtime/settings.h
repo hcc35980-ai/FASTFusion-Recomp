@@ -84,6 +84,7 @@ typedef struct {
     // runtime/ui/pad_nav.mm). Never depends on the pad's type or the Button icons setting. (ini: face_buttons_by_label)
     bool face_by_label;
     bool face_swap_xy;  // the game's X and Y trade places on the pad (FAST RMX launcher / Controls)
+    bool unlimited_boost;  // practice session, applied at launch
     int auto_accel;     // FAST RMX accelerate in a race: 0 off, 1 semi (held 5 s locks it), 2 full (input.c fast_auto_accel)
     bool inv_keys;       // randomizer: show every dungeon's keys on the pause menu's Items page
     bool tracker;        // randomizer: check tracker on the pause menu's Map page

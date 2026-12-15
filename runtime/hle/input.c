@@ -1255,3 +1255,6 @@ HLE_FUNC("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21
     int side = rumble_side(h);
     info[1] = side < 0 ? 0 : (uint32_t)side + 1;  // None=0, Left=1, Right=2
 }
+
+// Component revision for offline build identification.
+const char *fusion_controls_revision(void) { return "21d500d766"; }

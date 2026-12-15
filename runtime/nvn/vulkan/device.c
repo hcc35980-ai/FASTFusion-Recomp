@@ -2374,3 +2374,6 @@ int ui_run(void) {
         input_pad_poll();
     }
 }
+
+// Component revision for offline build identification.
+const char *fusion_display_revision(void) { return "7414a057d5"; }
