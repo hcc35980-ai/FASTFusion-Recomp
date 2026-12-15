@@ -104,6 +104,7 @@ RT_SRC   := $(filter-out runtime/zipfile.c runtime/iosexport.c runtime/androidex
 UI_SRC   := $(filter-out runtime/ui/ios_export_ui.mm,$(UI_SRC))
 UI_OBJ   := $(patsubst runtime/%.mm,$(B)/rt/%.o,$(UI_SRC))
 endif
+RT_SRC   := $(filter-out runtime/androidimport.c,$(RT_SRC))  # (FAST: the phone's side of the game pack - the app's CMake)
 
 ifeq ($(PLATFORM),macos)
 SDL      := $(or $(DEPS),/opt/homebrew/opt/sdl3)
@@ -157,7 +158,7 @@ SHADERC  ?= $(shell pkg-config --libs shaderc 2>/dev/null || echo -lshaderc)
 # -rdynamic: crash backtraces name host functions (runtime/platform/linux.c). DEPS: an rpath to its lib/ too, so the
 # game finds those libraries when run (the AppImage's own is set by tools/linux/package.sh)
 LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib -Wl$(comma)-rpath$(comma)$(abspath $(DEPS))/lib) \
-            -lSDL3 -lavformat -lavcodec -lavutil -lswscale -lvulkan $(SHADERC) -lopus -lzstd -lz -lpthread -ldl -lm
+            -lSDL3 -lavformat -lavcodec -lavutil -lswscale -lvulkan $(SHADERC) -lpthread -ldl -lm
 BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
@@ -211,7 +212,7 @@ endif
 
 # GAMELIB_ID: what the game code library is built from (the generator, the headers it is compiled against, the
 # flags). A library with another id is rebuilt by the start screen, never loaded.
-GAMELIB_SRCS := tools/game_addresses.py runtime/game_addresses/versions.h $(wildcard runtime/game_addresses/patches_v*.h) tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py tools/patches_fusion.py tools/chunk_bounds.py \
+GAMELIB_SRCS := tools/game_addresses.py runtime/game_addresses/versions.h $(wildcard runtime/game_addresses/patches_v*.h) tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py tools/chunk_bounds.py \
                 tools/simd_c.py tools/rando/patch_variants.json tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
                 runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
@@ -263,10 +264,10 @@ $(B)/rt/gamebuild.o: $(GAMELIB_SRCS) $(GAMELIB_BASE_SRCS) Makefile
 $(B)/rt/gamebuild.o: RTFLAGS += -DGAMELIB_ID='"$(GAMELIB_ID)"' -DGAMELIB_BASE_ID='"$(GAMELIB_BASE_ID)"' \
                                 -DGAMELIB_CFLAGS='"$(strip $(filter-out -Iruntime,$(GENFLAGS)))"' \
                                 -DGAMELIB_SHARED='"$(GAMELIB_SHARED)"' \
-                                -DGAMELIB_ANDROID_ID='"$(GAMELIB_ANDROID_ID)"' \
-                                -DGAMELIB_ANDROID_CFLAGS='"$(GAMELIB_ANDROID_CFLAGS)"' \
                                 -DGAMELIB_IOS_ID='"$(GAMELIB_IOS_ID)"' \
                                 -DGAMELIB_IOS_CFLAGS='"$(strip $(filter-out -Iruntime,$(GENFLAGS_IOS)))"' \
+                                -DGAMELIB_ANDROID_ID='"$(GAMELIB_ANDROID_ID)"' \
+                                -DGAMELIB_ANDROID_CFLAGS='"$(GAMELIB_ANDROID_CFLAGS)"' \
                                 -DIOS_MIN='"$(IOS_MIN)"'
 
 $(B)/rt/%.o: runtime/%.c $(RT_HDRS)
@@ -294,7 +295,7 @@ $(B)/inc/shader_shn.inc: runtime/nvn/shader_shn.txt
 $(B)/rt/nvn/shader_prep.o: $(B)/inc/shader_variants.inc $(B)/inc/shader_shn.inc
 $(B)/rt/nvn/shader_prep.o: RTFLAGS += -I$(B)/inc
 # the shader translator's id: part of the shader caches' tag (shader_cache_tag), so a changed translator rebuilds them
-TRANSLATOR_SRCS := runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h runtime/nvn/maxwell/ampere.inc
+TRANSLATOR_SRCS := runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h
 TRANSLATOR_ID := $(shell cat $(TRANSLATOR_SRCS) | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-12)
 $(B)/rt/nvn/shader_prep.o: $(TRANSLATOR_SRCS)
 $(B)/rt/nvn/shader_prep.o: RTFLAGS += -DSHADER_TRANSLATOR_ID='"$(TRANSLATOR_ID)"'
@@ -322,8 +323,6 @@ $(GAMELIB): $(GEN_OBJ) | $(EXE)
 	echo $(GAMELIB_FULL_ID) > $@.id
 
 $(B)/rt/ui/fast_launcher.o: $(wildcard runtime/ui/fast_*.inc)
-$(B)/rt/ui/menu.o $(B)/rt/ui/controls_ui.o: runtime/ui/fast_display.inc
-$(B)/rt/ui/option_rows.o: runtime/ui/fast_icons.inc
 $(B)/rt/ui/%.o: runtime/ui/%.mm $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(UIFLAGS) -c $< -o $@
@@ -437,7 +436,7 @@ dist:
 	! nm $(WIN_B)/lasrecomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
 	cp $(WIN_B)/lasrecomp.exe $(WIN_B)/lasrecomp.dll.a "$(DIST)/"
-	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
+	ANDROID_FLAGS='$(GAMELIB_ANDROID_CFLAGS)' tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/lasgen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
 	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
@@ -521,11 +520,11 @@ build/test_shaders: tools/test_shaders.m runtime/nvn/maxwell/translate.c runtime
 	clang -O1 -fobjc-arc -framework Metal -framework Foundation -o $@ tools/test_shaders.m runtime/nvn/maxwell/translate.c
 
 # the game code flags, for tools/release_fast.sh (the bundled compiler is prepared with them)
-print-android-flags:
-	@echo $(GAMELIB_ANDROID_CFLAGS)
-
 print-genflags:
 	@echo $(strip $(filter-out -Iruntime,$(GENFLAGS)))
+# (FAST: and the Android game code's, so the bundled compiler keeps the phone's headers too)
+print-android-flags:
+	@echo $(GAMELIB_ANDROID_CFLAGS)
 
 # (the Switch 2 shader translator is an include of translate.c)
 $(B)/rt/nvn/maxwell/translate.o: runtime/nvn/maxwell/ampere.inc

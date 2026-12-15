@@ -55,6 +55,8 @@ fetch https://github.com/bylaws/liblinkernsbypass/archive/aa3975893d83ef1bc84c32
       da1128c8aa771c4d24766b53a47822d0717baa5c536ca8491220402942b80638 liblinkernsbypass-aa39758.tar.gz
 fetch https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz \
       8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e ffmpeg-9.0.2.tar.xz
+fetch https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz \
+      65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1 opus-1.5.2.tar.gz
 fetch https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.350.1.tar.gz \
       078a9411298e4e0f60f5f5398c890783427c25a414619294ca8e69587bbd5eae volk-1.4.350.1.tar.gz
 
@@ -70,6 +72,16 @@ fi
 if [ ! -f "$P/volk/volk.c" ]; then
     unpack volk-1.4.350.1.tar.gz volk
     mkdir -p "$P/volk" && cp "$W/volk/volk.h" "$W/volk/volk.c" "$W/volk/LICENSE.md" "$P/volk/"
+fi
+
+# Opus (BSD-3, static): FAST's music and voices come through the Switch's Opus decoder (runtime/services/hwopus.c)
+if [ ! -f "$P/lib/libopus.a" ]; then
+    unpack opus-1.5.2.tar.gz opus
+    "$CMAKE" -S "$W/opus" -B "$W/opus/build" "${ANDROID_CMAKE[@]}" -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_INSTALL_LIBDIR=lib \
+        -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+    "$CMAKE" --build "$W/opus/build" -j"$JOBS"
+    "$CMAKE" --install "$W/opus/build"
+    cp "$W/opus/COPYING" "$P/opus-COPYING.txt"
 fi
 
 # libadrenotools: sources only (the app's CMake builds them), with its linkernsbypass submodule in place

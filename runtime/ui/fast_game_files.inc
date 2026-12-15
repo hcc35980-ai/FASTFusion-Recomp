@@ -11,7 +11,7 @@ std::string g_pick;
 int g_pick_kind;
 
 enum { IMP_IDLE, IMP_RUNNING, IMP_DONE, IMP_FAILED };
-std::atomic<int> g_import_state{IMP_IDLE};
+std::atomic<int> g_import_state{IMP_IDLE}, g_import_pct{0};
 std::mutex g_import_mu;
 std::string g_import_msg, g_import_out, g_last_file;
 std::thread g_import_thread;
@@ -39,6 +39,9 @@ bool build_cancelled_cb(void) { return g_build_cancel.load(); }
 int build_jobs() {
     int cores = SDL_GetNumLogicalCPUCores(), ram_gb = SDL_GetSystemRAM() / 1024, by_ram = (ram_gb - 2) * 3;
     int j = cores < by_ram ? cores : by_ram;
+#ifdef __ANDROID__
+    if (j > 4) j = 4;
+#endif
     return j < 1 ? 1 : j > 64 ? 64 : j;
 }
 // Time left of the game code build (user 2026-12-08: an estimate). The last build's time on this PC (the cache
@@ -70,6 +73,12 @@ std::string build_eta(double f) {
     static std::string text;
     Uint64 t0 = g_build_t0, now = now_ms();
     if (!t0) return "";
+#ifdef __ANDROID__
+    char elapsed[48];
+    unsigned sec = (unsigned)((now - t0) / 1000);
+    snprintf(elapsed, sizeof elapsed, "%u:%02u elapsed", sec / 60, sec % 60);
+    return elapsed;
+#endif
     if (t0 != seen_t0) seen_t0 = t0, last = 0, saved = build_seconds_saved();
     if (last && now - last < 250) return text;  // (several callers a frame: one estimate)
     double el = (now - t0) / 1000.0;
@@ -86,7 +95,14 @@ std::string build_eta(double f) {
     else snprintf(b, sizeof b, "about %d min %02d s left", s / 60, s % 60);
     return text = b;
 }
+struct SetupPower {
+#ifdef __ANDROID__
+    SetupPower() { android_setup_active(true); }
+    ~SetupPower() { android_setup_active(false); }
+#endif
+};
 void build_run(std::string root) {
+    [[maybe_unused]] SetupPower power;
     GameBuildOpts o = {build_progress_cb, build_jobs(), build_cancelled_cb};
     char why[256] = "";
     bool ok = gamebuild_run(root.c_str(), &o, why, sizeof why);
@@ -107,9 +123,11 @@ void build_start() {
     g_build_thread = std::thread(build_run, g_root);
 }
 // the window closes: a running build stops (its finished parts are kept and reused)
+void and_stop();  // (and "Build for Android"'s: fast_android.inc)
 void build_stop() {
     g_build_cancel = true;
     if (g_build_thread.joinable()) g_build_thread.join();
+    and_stop();
 }
 
 namespace fs = std::filesystem;
@@ -199,6 +217,16 @@ void SDLCALL pick_done(void *kind, const char *const *list, int) {
 void import_say(const std::string &s) { std::lock_guard<std::mutex> l(g_import_mu); g_import_msg = s; }
 std::string import_msg() { std::lock_guard<std::mutex> l(g_import_mu); return g_import_msg; }
 
+#ifndef _WIN32
+// (elsewhere paths are UTF-8 already: the mode narrowed, "wb" stays "wb")
+FILE *fopen_u8(const std::string &p, const wchar_t *mode) {
+    char m[8];
+    size_t i = 0;
+    for (; mode[i] && i < sizeof m - 1; i++) m[i] = (char)mode[i];
+    m[i] = 0;
+    return fopen(p.c_str(), m);
+}
+#endif
 #ifdef _WIN32
 std::wstring widen(const std::string &s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, NULL, 0);
@@ -476,6 +504,37 @@ void import_nsp(std::string nsp) {
     { std::lock_guard<std::mutex> l(g_import_mu); g_import_out = out; g_import_msg = "Done"; }
     g_import_state = IMP_DONE;
 }
+#elif defined(__ANDROID__)
+// FAST on Android: the "game file" is the game pack the PC launcher made (Build for Android: runtime/androidexport.c),
+// unpacked into the data folder's extracted/ - the game code for the phone and the player's game files in one.
+void import_progress(uint64_t done, uint64_t total) {
+    static Uint64 began;
+    static uint64_t previous;
+    const Uint64 now = now_ms();
+    if (!began || !done || done < previous) began = now;
+    previous = done;
+    g_import_pct = total ? (int)(done * 100 / total) : 0;
+    char m[128];
+    unsigned elapsed = (unsigned)((now - began) / 1000);
+    if (done && total > done && elapsed >= 3) {
+        unsigned left = (unsigned)((double)(total - done) * elapsed / done) + 1;
+        snprintf(m, sizeof m, "Importing pack  |  %u:%02u elapsed  |  ~%u:%02u left",
+                 elapsed / 60, elapsed % 60, left / 60, left % 60);
+    } else snprintf(m, sizeof m, "%s", total && done >= total ? "Finishing import" : "Importing pack...");
+    import_say(m);
+}
+void import_nsp(std::string pack) {
+    SetupPower power;
+    std::string out = slashes(std::string(rt_data_root())) + "/extracted";
+    char why[300] = "";
+    if (!androidimport_run(pack.c_str(), out.c_str(), import_progress, NULL, why, sizeof why)) {
+        import_say(why);
+        g_import_state = IMP_FAILED;
+        return;
+    }
+    { std::lock_guard<std::mutex> l(g_import_mu); g_import_out = out; g_import_msg = "Done"; }
+    g_import_state = IMP_DONE;
+}
 #else
 void import_nsp(std::string) { import_say("Game files are only unpacked in the Windows build - select an extracted folder"); g_import_state = IMP_FAILED; }
 #endif
@@ -483,7 +542,7 @@ void import_nsp(std::string) { import_say("Game files are only unpacked in the W
 void import_start(const std::string &nsp) {
     if (g_import_state == IMP_RUNNING) return;
     if (g_import_thread.joinable()) g_import_thread.join();
-    g_import_state = IMP_RUNNING;
+    g_import_pct = 0; g_import_state = IMP_RUNNING;
     import_say("Starting...");
     g_import_thread = std::thread(import_nsp, nsp);
 }
@@ -503,6 +562,15 @@ void game_files_poll() {
     }
     // Our own unpacked folder that is stale or incomplete (check_game): once, from the .nup picked before, or the
     // player is asked to pick it again if it has moved.
+#ifdef __ANDROID__
+    // a game pack already on the phone (copied into the app's folder, or in Download): used without asking, once
+    static bool looked;
+    if (!looked && g_game_state != G_OK && g_import_state == IMP_IDLE) {
+        looked = true;
+        char found[1200];
+        if (androidimport_find(found, sizeof found)) g_last_file = found, import_start(g_last_file);
+    }
+#endif
     static bool repaired;
     if (!repaired && g_game_state == G_BAD && g_import_state == IMP_IDLE && our_unpack()) {
         repaired = true;
@@ -513,7 +581,7 @@ void game_files_poll() {
     int bs = g_build_state;
     if (was_building == BLD_RUNNING && bs != BLD_RUNNING) code_check();  // (a build ended)
     was_building = bs;
-    if (g_game_state == G_OK && !g_code_ready && bs != BLD_RUNNING && g_import_state != IMP_RUNNING && gamebuild_available()) {
+    if (!ANDROID_PACK_ONLY && g_game_state == G_OK && !g_code_ready && bs != BLD_RUNNING && g_import_state != IMP_RUNNING && gamebuild_available()) {
         std::string last;
         { std::lock_guard<std::mutex> l(g_build_mu); last = g_build_root; }
         if (bs == BLD_IDLE || last != g_root) build_start();  // (after a failure: only by the Retry button, or for another folder)
@@ -528,8 +596,14 @@ void game_files_poll() {
 }
 
 const SDL_DialogFileFilter k_game_f[] = {{"Switch 2 game file (*.nup)", "nup"}}, k_key_f[] = {{"Keys file (*.keys)", "keys"}};
+#ifdef __ANDROID__  // (the game pack: Android's picker filters by MIME type, and .fastpack has none - every file shown)
+void pick_game_file(SDL_Window *win) { SDL_ShowOpenFileDialog(pick_done, (void *)(intptr_t)PICK_NSP, win, NULL, 0, NULL, false); }
+#else
 void pick_game_file(SDL_Window *win) { SDL_ShowOpenFileDialog(pick_done, (void *)(intptr_t)PICK_NSP, win, k_game_f, 1, NULL, false); }
+#endif
+#ifndef __ANDROID__
 void pick_game_folder(SDL_Window *win) { SDL_ShowOpenFolderDialog(pick_done, (void *)(intptr_t)PICK_FOLDER, win, g_root.empty() ? NULL : g_root.c_str(), false); }
+#endif
 void pick_keys(SDL_Window *win) { SDL_ShowOpenFileDialog(pick_done, (void *)(intptr_t)PICK_KEYS, win, k_key_f, 1, NULL, false); }
 
 // the rows of the PLAY page
@@ -565,20 +639,25 @@ void rows_game_files(SDL_Window *win, float cw) {
             dl->AddRectFilled(ImVec2(p.x + 14 * S, p.y + 2 * S), ImVec2(p.x + 14 * S + bw, p.y + 8 * S), IM_COL32(255, 255, 255, 30));
             dl->AddRectFilled(ImVec2(p.x + 14 * S, p.y + 2 * S), ImVec2(p.x + 14 * S + bw * g_build_pct.load() / 100.0f, p.y + 8 * S), IM_COL32(255, 20, 120, 255));
             ImGui::Dummy(ImVec2(0, 14 * S));
-            g_hint = "One-time step: the game's program is rebuilt for this PC from your own game files. It takes a few minutes and is kept afterwards.";
+            g_hint = ANDROID_PACK_ONLY ? "Building the game on your phone. Keep the app open." : "One-time step: the game's program is rebuilt for this PC from your own game files. It takes a few minutes and is kept afterwards.";
             return;
         }
         if (g_code_ready) info_row("Game code", "Ready", good);
         else if (bs == BLD_FAILED) {
             info_row("Game code", why.empty() ? "Build failed" : why.c_str(), bad);
             if (button_row("Build again", "Try the one-time build of the game code again. The log file beside the program has the details.", "Retry")) build_start();
-        } else if (!gamebuild_available()) info_row("Game code", "Builder missing from this copy", bad);
+        } else if (ANDROID_PACK_ONLY) info_row("Game code", "Import a matching .fastpack from your PC", bad);
+        else if (!gamebuild_available()) info_row("Game code", "Builder missing from this copy", bad);
     }
     if (imp == IMP_RUNNING) return;
-#ifdef _WIN32
+#ifdef __ANDROID__
+    if (button_row("Game pack  (.fastpack)", "Pick the game pack made on your PC with FAST Fusion's Build for Android. It is unpacked into the app's folder (about 4 GB).", "Select game pack")) pick_game_file(win);
+#else
     if (button_row("Game file  (.nup)", "Pick your own FAST Fusion dump: a decrypted .nup file. It is unpacked into the data folder (about 4 GB).", "Select game file")) pick_game_file(win);
 #endif
+#ifndef __ANDROID__
     if (button_row("Extracted folder", "Pick a folder that already holds the extracted game (exefs and romfs).", "Select folder")) pick_game_folder(win);
+#endif
 }
 
 // First-time setup: a box over the whole start screen while the game is not ready to play. Nothing behind it can be
@@ -624,23 +703,17 @@ void setup_popup(SDL_Window *win, bool ready) {
     };
     // step 1
     bool s1 = !have && imp != IMP_RUNNING;
-#ifdef _WIN32
     head(1, "Select your game file", have || imp == IMP_RUNNING ? "Selected" : "Waiting for you", have || imp == IMP_RUNNING ? good : busy, s1);
-    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Your own FAST Fusion dump with its 1.4 update:  a decrypted  .nup  file, or a folder that is already extracted.");
+    text(F_small, C_DIM, ImVec2(x + 64 * S, y), ANDROID_PACK_ONLY ? "On your PC, choose Build for Android. Copy the .fastpack to this phone and select it here."
+                                                                  : "Your own FAST Fusion dump with its 1.4 update:  a decrypted  .nup  file, or a folder that is already extracted.");
     y += 34 * S;
     if (working) ImGui::BeginDisabled();
-    if (s1 ? pink_button("gf", "SELECT GAME FILE", F_body, ImVec2(x + 64 * S, y), ImVec2(330 * S, 54 * S)) : flat_button("Change game file", ImVec2(x + 64 * S, y + 2 * S), ImVec2(330 * S, 50 * S))) pick_game_file(win);
+    if (s1 ? pink_button("gf", ANDROID_PACK_ONLY ? "SELECT GAME PACK" : "SELECT GAME FILE", F_body, ImVec2(x + 64 * S, y), ImVec2(330 * S, 54 * S)) : flat_button("Change game file", ImVec2(x + 64 * S, y + 2 * S), ImVec2(330 * S, 50 * S))) pick_game_file(win);
+#ifndef __ANDROID__
     if (flat_button("Select folder", ImVec2(x + 410 * S, y + 2 * S), ImVec2(220 * S, 50 * S))) pick_game_folder(win);
+#endif
     bool need_keys = imp == IMP_FAILED && import_msg().find("keys") != std::string::npos;
     if (need_keys && flat_button("Select prod.keys", ImVec2(x + 646 * S, y + 2 * S), ImVec2(250 * S, 50 * S))) pick_keys(win);
-#else
-    head(1, "Select your game folder", have ? "Selected" : "Waiting for you", have ? good : busy, s1);
-    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Select the FAST Fusion 1.4 folder containing both exefs and romfs.");
-    y += 34 * S;
-    if (working) ImGui::BeginDisabled();
-    if (pink_button("gf", have ? "CHANGE FOLDER" : "SELECT FOLDER", F_body, ImVec2(x + 64 * S, y), ImVec2(330 * S, 54 * S))) pick_game_folder(win);
-    bool need_keys = false;
-#endif
     if (working) ImGui::EndDisabled();
     y += 66 * S;
     std::string note = imp == IMP_FAILED ? import_msg() : g_game_state == G_BAD || g_game_state == G_WRONG ? g_game_msg : "";
@@ -652,21 +725,25 @@ void setup_popup(SDL_Window *win, bool ready) {
     // step 2
     bool s2 = imp == IMP_RUNNING || have;
     bool failed = have && !working && (bs == BLD_FAILED || !gamebuild_available());
+#ifdef __ANDROID__
+    int pct = imp == IMP_RUNNING ? g_import_pct.load() : bs == BLD_RUNNING ? g_build_pct.load() : 0;
+#else
     int pct = imp == IMP_RUNNING ? 3 + (int)(SDL_GetTicks() / 900 % 10) : bs == BLD_RUNNING ? 15 + g_build_pct.load() * 85 / 100 : 0;
+#endif
     char st[24] = "After step 1";
     if (working) snprintf(st, sizeof st, "%d%%", pct);
     else if (failed) snprintf(st, sizeof st, "Failed");
-    head(2, "Prepare the game for this PC", st, failed ? bad : working ? busy : C_DIM, s2);
-    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Builds the game program on this PC. This can take several minutes.");
+    head(2, ANDROID_PACK_ONLY ? "Import game pack" : "Prepare the game for this PC", st, failed ? bad : working ? busy : C_DIM, s2);
+    text(F_small, C_DIM, ImVec2(x + 64 * S, y), ANDROID_PACK_ONLY ? "Keep the app open while setup copies and prepares your files." : "Unpacks your file and builds the game's program on this PC. A few minutes, only once.");
     y += 40 * S;
     float bx = x + 64 * S, bw = W - 64 * S;
     dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + 16 * S), IM_COL32(255, 255, 255, 30));
     if (working) dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw * pct / 100.0f, y + 16 * S), C_ACC);
     y += 30 * S;
-    std::string line = imp == IMP_RUNNING ? import_msg() : bs == BLD_RUNNING ? step + "   -   " + build_eta(g_build_pct.load() / 100.0) : failed ? (!gamebuild_available() ? std::string("The builder is missing from this copy. Download the release again.") : why.empty() ? std::string("The build failed") : why) : "";
+    std::string line = imp == IMP_RUNNING ? import_msg() : bs == BLD_RUNNING ? step + "   -   " + build_eta(g_build_pct.load() / 100.0) : failed ? (!gamebuild_available() ? std::string(ANDROID_PACK_ONLY ? "Import a matching .fastpack from your PC." : "The builder is missing from this copy. Download the release again.") : why.empty() ? std::string("The build failed") : why) : "";
     text(F_small, failed ? bad : C_TEXT, ImVec2(bx, y), line.c_str());
     if (failed && gamebuild_available() && flat_button("Try again", ImVec2(x + W - 200 * S, y + 30 * S), ImVec2(200 * S, 50 * S))) build_start();
-    if (working) text(F_small, C_DIM, ImVec2(bx, p.y + sz.y - 50 * S), "Please keep this window open. You can keep using your PC meanwhile.");
+    if (working) text(F_small, C_DIM, ImVec2(bx, p.y + sz.y - 50 * S), ANDROID_PACK_ONLY ? "Keep the app open until setup finishes." : "Please keep this window open. You can keep using your PC meanwhile.");
     popup_nav_end();
     ImGui::EndPopup();
 }

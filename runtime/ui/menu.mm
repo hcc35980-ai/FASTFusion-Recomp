@@ -6,6 +6,8 @@
 #import <Metal/Metal.h>
 #endif
 #include <SDL3/SDL.h>
+#include <time.h>
+#include <unistd.h>  // (access, R_OK: FAST's Bahnschrift check)
 #include <float.h>
 #include <math.h>
 #include <pthread.h>
@@ -135,7 +137,7 @@ extern "C" uint64_t g_fast_title_ms, g_fast_title2_ms, g_fusion_title_ms, g_fusi
 // 2026-12-10: there was no way out from the game's screen with a controller)
 static bool g_ask_from_title;
 extern "C" bool game_is_las(void);
-static bool fast_title_showing(void) {
+extern "C" bool fast_title_showing(void) {
     uint64_t now = SDL_GetTicks();
     if (game_is_las()) return false;
     if (g_fusion_title_ms && g_fusion_title2_ms && now - g_fusion_title_ms < 250 && now - g_fusion_title2_ms < 250) return true;
@@ -630,10 +632,7 @@ static void load_fonts(void) {
     char baloo[1024];
     if (const char *f = getenv("LARECOMP_MENU_FONT")) strlcpy(baloo, f, sizeof baloo);  // (test) another weight / face
     // FAST RMX: its launcher's face (Bahnschrift, Windows' own) in place of the rounded Baloo
-    bool fast_face = false;
-#ifdef _WIN32
-    fast_face = !game_is_las() && !getenv("LARECOMP_MENU_FONT") && access("C:/Windows/Fonts/bahnschrift.ttf", R_OK) == 0;
-#endif
+    bool fast_face = !game_is_las() && !getenv("LARECOMP_MENU_FONT") && access("C:/Windows/Fonts/bahnschrift.ttf", R_OK) == 0;
     if (fast_face) strlcpy(baloo, "C:/Windows/Fonts/bahnschrift.ttf", sizeof baloo);
     if (fast_face || getenv("LARECOMP_MENU_FONT") || rt_resource("Baloo2-SemiBold.ttf", "third_party/fonts/Baloo2/Baloo2-SemiBold.ttf", baloo, sizeof baloo)) {
         g_menu_font = io.Fonts->AddFontFromFileTTF(baloo, 39, &cfg, i18n_glyph_ranges());
@@ -739,60 +738,9 @@ static void metal_hud_restart_popup(float scale) {
 }
 #endif
 
-// Same values and setting mappings as the launcher's Display page.
-extern "C" bool game_is_fusion(void);
-#include "fast_display.inc"
-
-static void fusion_display_options(void) {
-    using namespace FusionDisplay;
-    bool fs = g_settings.fullscreen;
-    opt_section("Screen");
-    if (opt_toggle("Fullscreen", &fs, true, "Use the whole display. F11 also switches between windowed and fullscreen.")) {
-        g_settings.fullscreen = fs;
-        g_want_fullscreen_apply.store(true);
-    }
-    int a = g_settings.aspect == ASPECT_ORIGINAL;
-    if (opt_choice("Aspect ratio", &a, k_aspects, 2, 0, "Choose how to use the extra space on a wide display."))
-        g_settings.aspect = a ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
-    opt_toggle("Remember window size", &g_settings.remember_window, false, "Reuse this window size at launch.");
-    opt_toggle("Pause in background", &g_settings.pause_unfocused, false, "Pause while using another window.");
-
-    opt_section("Performance");
-    int i = rate_get();
-    if (opt_choice("Frame rate", &i, k_rates, 6, 1, rate_help)) rate_set(i);
-    i = overlay_get();
-    if (opt_choice("Performance overlay", &i, k_overlay, 3, 0, "Show FPS alone or include frame times and GPU usage.")) overlay_set(i);
-    i = g_settings.fps_corner >= FPS_TOP_LEFT && g_settings.fps_corner < N_FPS_CORNERS ? g_settings.fps_corner - 1 : 0;
-    if (opt_choice("Overlay position", &i, k_places, 4, 0, "Choose a corner for the performance overlay.")) {
-        g_settings.fps_corner = i + 1;
-        if (g_settings.show_fps != FPS_OFF) g_settings.show_fps = i + 1;
-    }
-
-    opt_section("Graphics");
-    opt_choice("Graphics mode", &g_settings.fusion_mode, k_modes, 3, 0, mode_help);
-    i = res_get();
-    if (opt_preview("Internal resolution", &i, k_res, 6, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);
-    i = ups_get();
-    if (opt_preview("Upscaler", &i, k_ups, 3, 0, "Scale the rendered image to the window. AMD FSR 1 adds sharpening.")) ups_set(i);
-    opt_section("Effects");
-    opt_toggle("Motion blur", &g_settings.motion_blur, true, "Blur fast movement.");
-    opt_toggle("Vignette", &g_settings.vignette, true, "Darken the edges of the picture.");
-    opt_toggle("Chromatic aberration", &g_settings.chromatic_aberration, true, "Add colour fringes near the edges.");
-    opt_section("Colour");
-    opt_choice("Colour profile", &g_settings.colour_profile, k_look, 5, 0, "Choose a palette for the picture.");
-    auto adjust = [](const char *label, int *val, int lo, int hi, const char *help) {
-        float f = (float)*val;
-        if (opt_slider(label, &f, (float)lo, (float)hi, 1, 100, "%.0f%%", help)) *val = (int)f;
-    };
-    adjust("Brightness", &g_settings.colour_brightness, 50, 150, "Adjust overall brightness.");
-    adjust("Gamma", &g_settings.colour_gamma, 50, 150, "Adjust midtones without moving the black or white point.");
-    adjust("Saturation", &g_settings.colour_saturation, 0, 200, "Adjust colour intensity.");
-}
-
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
-    if (game_is_fusion()) { fusion_display_options(); opt_end(); return; }
     opt_section("Display");
     // FAST RMX: the rows that are Link's Awakening's own (its wide view, shadows, 30 / 60 areas...) are left out
     const bool las = game_is_las();
@@ -801,6 +749,22 @@ static void tab_display(void) {
     if (las) opt_preview("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                "Unlocked fills the window and shows more of the island on wide screens, up to ultrawide. Original keeps "
                "the game's 16:9 view with bars.");
+    if (!las && PLAT_TOUCH) {
+#ifdef __ANDROID__
+        int preset = phone_preset();
+        bool custom = preset < 0;
+        const char *choices[] = {phone_presets[0], phone_presets[1], phone_presets[2], phone_presets[3], "Custom"};
+        if (custom) preset = 4;
+        if (opt_choice("Phone preset", &preset, choices, custom ? 5 : 4, 1,
+            phone_advice(g_win_px_w,g_win_px_h)) && phone_select(preset,g_win_px_w,g_win_px_h))
+            settings_save();
+        static const char *rates[] = {"Auto", "60 fps", "30 fps (steady)"};
+        if (opt_choice("Frame rate", &g_settings.fusion_fps, rates, 3, 0,
+            "Auto targets 30 fps. Use 60 only if your phone can sustain it. Restart after changing.")) settings_save();
+#endif
+        opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED, "Fill the screen or keep 16:9 with side bars.");
+        opt_toggle("Motion blur", &g_settings.motion_blur, false, "Blur the view at speed.");
+    }
     bool fs = g_settings.fullscreen;
     if (!PLAT_TOUCH && opt_toggle("Fullscreen", &fs, false, "Fills the screen. You can also press F11, Alt+Enter or Cmd+Ctrl+F.")) {
         g_settings.fullscreen = fs;
@@ -845,9 +809,9 @@ static void tab_display(void) {
     // display order -> RES_* (the ini / enum order predates the menu order)
     // (up to 4x: 7680 x 4320, 8K - more only ran out of GPU memory, and sat next to 75% in the list)
     // (Match display in the middle: left from it 75% / 50% / 25%, right 1x-4x; user 2026-10-11)
-    static const char *res[] = {LN("25%"), LN("50%"), LN("75%"), LN("Match display"), LN("1x"), LN("2x"), LN("3x"), LN("4x")};
-    static const int res_mode[] = {RES_Q25, RES_Q50, RES_Q75, RES_MATCH, 1, 2, 3, 4};
-    enum { RES_MATCH_AT = 3 };
+    static const char *res[] = {LN("25%"), LN("50%"), LN("62%"), LN("75%"), LN("Match display"), LN("1x"), LN("2x"), LN("3x"), LN("4x")};
+    static const int res_mode[] = {RES_Q25, RES_Q50, RES_Q62, RES_Q75, RES_MATCH, 1, 2, 3, 4};
+    enum { RES_MATCH_AT = 4 };
     enum { NRES = sizeof res_mode / sizeof res_mode[0] };
     {
         int ri = RES_MATCH_AT, rdef = RES_MATCH_AT;  // (rdef: the GPU's default)
@@ -921,7 +885,7 @@ static void tab_display(void) {
     // of the window's height (1x is 720 lines on an integrated GPU), or Dynamic
     int rm = g_settings.res_mode, lines = rm >= 1 && rm <= 8 ? (rm == 1 && g_gpu_integrated ? 720 : 1080 * rm) : 0;
     int win_h = g_win_px_h > 1 ? g_win_px_h : (int)ImGui::GetIO().DisplaySize.y;
-    bool below = rm == RES_Q25 || rm == RES_Q50 || rm == RES_Q75 || (lines > 0 && lines < win_h);
+    bool below = rm == RES_Q25 || rm == RES_Q50 || rm == RES_Q62 || rm == RES_Q75 || (lines > 0 && lines < win_h);
     bool scaled = dyn || below;  // (no line to Resolution: Dynamic turns it on too - user 2026-11-12)
     {   // each OS's own upscaler next to bilinear (UPSCALE_SHARP: MetalFX on macOS, AMD FSR 1 on Windows)
 #ifdef __APPLE__
@@ -1077,7 +1041,7 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section("Volume");
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider(game_is_fusion() ? "Master volume" : "Volume", &pct, 0, 200, 5, 100, "%g%%",
+    if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
                    "The game's volume. 100% is normal, higher is louder."))
         g_settings.volume = pct / 100.0f;
     opt_choice("Output", &g_settings.audio_out, g_audio_outs, N_AUDIO_OUTS, AUDIO_OUT_STEREO,
@@ -1632,7 +1596,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
     if (prelaunch) tabs[ntabs++] = {LN("System"), -1, true};
     static const char *names[] = {LN("Video"), LN("Audio"), LN("Save Editor"), LN("Randomizer"), LN("Warp"),
                                   LN("Cheats"), LN("Gameplay"), LN("Cosmetics"), PLAT_TOUCH ? LN("Controller") : LN("Controls"), LN("Quit"),
-                                  LN("Touch"), LN("General")};
+                                  game_is_las() ? LN("Touch") : LN("Touch controls"), LN("General")};
     // General, Controls, Video, Audio, Gameplay (ids stay: test hooks; General leads, after the start screen's System -
     // user 2026-11-11). Warp, Save Editor and Quit are the in-game menu bar's own entries (only usable in a save - user
     // 2026-11-03); the Randomizer is the bar's entry in game and its own row on the start screen (user 2026-11-09);
@@ -1648,7 +1612,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
     else
         for (int i : order) {
             if (i == 6 && !game_is_las() && !game_is_fusion()) continue;  // (Gameplay: Link's Awakening's own options)
-            tabs[ntabs++] = {i == 6 && game_is_fusion() ? LN("Game") : i == 0 && game_is_fusion() ? LN("Display") : names[i], i, in_game || i != 5};
+            tabs[ntabs++] = {i == 6 && game_is_fusion() ? LN("Game") : names[i], i, in_game || i != 5};
         }
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
@@ -2042,6 +2006,9 @@ extern "C" const char *game_level_name(void);    // hle/widescreen.c
 extern "C" bool game_camera_zone_id(uint32_t *id);
 // Show FPS's counter (user 2026-11-12): the frame rate alone in the advanced overlay's box, its number bright and "fps"
 // dim beside it (it showed Dynamic's resolution under it too: that's the advanced overlay's now)
+#ifdef __ANDROID__
+extern "C" bool fast_in_race(void);
+#endif
 static void fps_box(float scale) {
     const float fk = 1.0f;  // (the menus' size: 1.5, as the advanced overlay, was too big - user 2026-12-10)
     scale *= fk;
@@ -2121,6 +2088,21 @@ static void perf_overlay(float scale) {
             snprintf(add(L("Resolution"), c_text), 80, "%dx%d  %.0f%%", rw, rh2, output_scale_dynamic_factor() * 100);
         else snprintf(add(L("Resolution"), c_text), 80, "%dx%d", rw, rh2);
     }
+#ifndef _WIN32
+    {   // the whole process's CPU use (every thread), as cores kept busy; refreshed twice a second
+        static double cores = -1;
+        static uint64_t t_last, cpu_last;
+        struct timespec ts;
+        uint64_t now = SDL_GetTicksNS();
+        if (now - t_last >= 500000000ull && clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) == 0) {
+            uint64_t cpu = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+            if (t_last) cores = (double)(cpu - cpu_last) / (double)(now - t_last);
+            t_last = now, cpu_last = cpu;
+        }
+        int n = SDL_GetNumLogicalCPUCores();
+        if (cores >= 0) snprintf(add("CPU", c_text), 80, "%.1f of %d cores  %.0f%%", cores, n, cores * 100 / (n > 0 ? n : 1));
+    }
+#endif
     if (uint64_t ram = plat_mem_used_bytes()) snprintf(add(L("Memory"), c_text), 80, "%.1f GB", ram / 1073741824.0);
     if (rh.gpu_bytes) snprintf(add(L("GPU memory"), c_text), 80, "%.1f GB", rh.gpu_bytes / 1073741824.0);
     snprintf(add(L("Textures"), c_text), 80, "%d  %.0f MB", rh.textures, rh.texture_bytes / 1048576.0);
@@ -2394,6 +2376,11 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     drain_events(io);
     // fonts are built at 34/56 px for a ~1080 px tall output; scale to the window (phones: kUi larger)
     float scale = (float)(th / 1080.0) * kUi;
+#ifdef __ANDROID__
+    // Enlarge the menu independently of the race HUD. Keep space for the
+    // navigation tabs and Back button on narrower landscape displays.
+    if (open) scale = fmaxf(scale, fminf((float)th / 615.f, (float)tw / 1120.f));
+#endif
     if (scale < 0.45f) scale = 0.45f;
     io.FontGlobalScale = scale;
     // a drag / flick: this frame's scroll, applied after NewFrame (touch_scroll_apply)
@@ -2438,13 +2425,17 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     ImGui::NewFrame();
     g_touch.scroll_apply(touch_px);
 
-    if (g_settings.show_fps) {
+    if (g_settings.show_fps && !(PLAT_TOUCH && open)) {
         int c = g_settings.show_fps;
         bool right = c == FPS_TOP_RIGHT || c == FPS_BOTTOM_RIGHT, bottom = c == FPS_BOTTOM_LEFT || c == FPS_BOTTOM_RIGHT;
         float m = 16 * scale;
         ImGui::SetNextWindowPos(ImVec2(right ? io.DisplaySize.x - m : m, bottom ? io.DisplaySize.y - m : m), 0,
                                 ImVec2(right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f));
-        if (g_settings.fps_advanced) perf_overlay(scale);
+        bool advanced = g_settings.fps_advanced;
+#ifdef __ANDROID__
+        if (!game_is_las() && !fast_in_race()) advanced = false;
+#endif
+        if (advanced) perf_overlay(scale);
         else fps_box(scale);
     }
 

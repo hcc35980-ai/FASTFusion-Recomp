@@ -34,10 +34,6 @@ void menu_toggle(void);  // menu.mm
 #endif
 }
 
-#include "fast_display.inc"
-extern "C" bool game_is_fusion(void);
-extern "C" void input_apply_background(void);
-
 // ------------------------------------------------------------------ Configure inputs: what's on it
 // (LAS Menu: its buttons, then the shortcuts that open it - Open menu was a category of its own, user 2026-11-18)
 enum { CAT_BUTTONS, CAT_TRIGGERS, CAT_STICKS, CAT_DPAD, CAT_LAS, N_CAT };
@@ -400,22 +396,15 @@ extern "C" void controls_tab_draw(float scale) {
     opt_child_end();
     }
 
-    const bool fusion = game_is_fusion();
-    if (fusion) {
-        opt_section("Driving");
-        opt_choice("Auto accelerate", &g_settings.auto_accel, FusionDisplay::k_drive, 3, 0, FusionDisplay::drive_help);
-    }
     opt_section("Controller");
-    if (fusion && opt_toggle("Background input", &g_settings.bg_input, false, "Keep the controller active while using another window."))
-        input_apply_background();
-    opt_toggle(fusion ? "Vibration" : "Rumble", &g_settings.rumble, true, "Controller vibration.");
+    opt_toggle("Rumble", &g_settings.rumble, true, "Controller vibration.");
     {
         static const char *const pct[] = {LN("25%"), LN("50%"), LN("75%"), LN("100%")};
         int i = g_settings.rumble_strength / 25 - 1;
         if (i < 0 || i > 3) i = 3;
         opt_child_begin(g_settings.rumble);
-        if (!g_settings.rumble) opt_disable_next(), opt_needs_next(fusion ? "Vibration" : "Rumble");
-        if (opt_choice(fusion ? "Vibration strength" : "Intensity", &i, pct, 4, 3, "How strong the vibration is.", false))
+        if (!g_settings.rumble) opt_disable_next(), opt_needs_next("Rumble");
+        if (opt_choice("Intensity", &i, pct, 4, 3, "How strong the vibration is.", false))
             g_settings.rumble_strength = (i + 1) * 25;
         opt_child_end();
     }
@@ -453,20 +442,40 @@ extern "C" void controls_tab_draw(float scale) {
 #if PLAT_TOUCH
 // The Touch tab (phones and tablets): the on-screen controls. In play their looks open the live preview, the controls
 // drawn over the game (menu.mm); before play there is nothing to show them over.
+extern "C" void touch_recenter(void);
 extern "C" void touch_tab_draw(float scale) {
     const bool live = game_in_play() != 0;
     auto row = [live](const char *label, int *v, const char *const *names, int n, int def, const char *desc, bool wrap) {
         return opt_preview(label, v, names, n, def, desc, wrap, live);
     };
     opt_begin("##touch", scale);
+    if (!game_is_las()) {
+        opt_section("Steering");
+        static const char *const styles[] = {"Buttons", "Touch zones", "Slider", "Tilt", "Tilt + slider"};
+        static const int ids[] = {1, 4, 0, 2, 3};
+        int current = 0;
+        for (int i = 0; i < 5; ++i) if (ids[i] == g_settings.touch_steer) current = i;
+        if (opt_choice("Race layout", &current, styles, 5, 0,
+                       "Touch zones steer across the lower left. Hold one side for two seconds to lean. Slide up from Gas to lock."))
+            g_settings.touch_steer = ids[current];
+        opt_toggle("Gyro steering", &g_settings.gyro_steer, false, "Adds motion to your current controls. Uses tilt if a gyroscope is unavailable.");
+        if (g_settings.gyro_steer || (g_settings.touch_steer == 2 || g_settings.touch_steer == 3)) {
+            opt_int("Motion sensitivity", &g_settings.tilt_sens, 25, 250, 5, 100, "%d%%", "Higher values need less rotation.");
+            opt_int("Motion dead zone", &g_settings.tilt_dead, 0, 10, 1, 2, "%d degrees", "Ignore small movements around center.");
+            opt_toggle("Invert steering", &g_settings.tilt_invert, false, "Reverse the motion steering direction.");
+            if (opt_action("Center steering", "Recenter", "Hold the phone steady when you resume driving.")) touch_recenter();
+        }
+        if (g_settings.touch_steer == 0 || g_settings.touch_steer == 3)
+            opt_int("Slider sensitivity", &g_settings.slide_sens, 25, 250, 5, 100, "%d%%", "Higher values need less thumb travel.");
+    }
     opt_section("Display");
     {
         static const char *const modes[] = {"Auto (no controller)", "Always", "Off"};
         row("Show", &g_settings.touch_mode, modes, 3, 0,
-            "On-screen buttons for the touch screen. The middle button at the top opens this menu.", true);
+            "Auto hides touch buttons when a controller connects and restores them when it disconnects.", true);
         static const char *const off_on[] = {"Off", "On"};
         int hide = g_settings.touch_hide_xy_hud ? 1 : 0;
-        if (row("Hide X/Y item HUD", &hide, off_on, 2, 1, "Hides the game's own X / Y items while the on-screen buttons are shown.", true))
+        if (game_is_las() && row("Hide X/Y item HUD", &hide, off_on, 2, 1, "Hides the game's own X / Y items while the on-screen buttons are shown.", true))
             g_settings.touch_hide_xy_hud = hide != 0;
     }
     opt_section("Appearance");
@@ -489,6 +498,7 @@ extern "C" void touch_tab_draw(float scale) {
     }
     opt_section("Layout");
     {
+        if (game_is_las()) {
         static const char *const move[] = {"Stick", "D-pad"};
         int v = g_settings.touch_dpad ? 1 : 0;
         if (row("Movement", &v, move, 2, 0, "Stick: any direction. D-pad: eight directions.", true)) g_settings.touch_dpad = v != 0;
@@ -497,6 +507,7 @@ extern "C" void touch_tab_draw(float scale) {
                        "On: it comes to where your thumb lands, anywhere on the lower left. Off: it stays where it is "
                        "(move it with the Layout button)."))
             g_settings.touch_stick_fixed = !f;
+        }
         // the layout editor's own button on the screen (mobile/touch_controls.mm), beside the menu's: off once the
         // layout is set
         opt_toggle("Layout button", &g_settings.touch_edit_button, true,

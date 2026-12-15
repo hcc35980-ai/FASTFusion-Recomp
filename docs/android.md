@@ -1,123 +1,92 @@
-# Android
+# FAST Fusion Recomp for Android · 1.0.0
 
-The Android port is coming in pieces, from [mamcjr's LASRecompAndroid](https://github.com/mamcjr/LASRecompAndroid)
-(MIT), with parts from [Nycolazs's LASRecomp-Android-Plus](https://github.com/Nycolazs/LASRecomp-Android-Plus)
-(MIT). The player picks their game files folder with Android's own folder picker, the setup copies them in and builds
-the game code on the device, and the game plays with touch controls or a controller. The APK ships with every release from Beta 6 on
-([Releases](https://github.com/peiikai/LASRecomp/releases)), next to the desktop builds.
+![Port Genkai on Snapdragon 8 Elite](fusion/android/port-genkai.jpg)
 
-The floor is a Snapdragon 865 (Adreno 650) or as fast, 8 GB of RAM, at 720p. Older Adreno phones ship a Vulkan 1.1
-driver and need a Turnip driver package (Settings > System); the README names the one we tested last.
+Race with touch controls, gyro steering or a controller. This ARM64 release needs Android 11 or newer, Vulkan 1.3 and a mid- to high-end phone. Tested on Snapdragon 8 Elite.
 
-Nothing from the game ships in the app. The game code is built on the device from the player's own extracted game
-files, as on the desktop.
+[**Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher with Android export**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Windows-x64.zip)
 
-## Building
+## What's new on mobile
 
-Needs the Android SDK with NDK 30.0.16248370, CMake 3.30.4 and platform 36, JDK 17 or newer, bash, curl and Python 3.
+- **Touch racing.** Slide up on Gas to lock acceleration. Tap again to release. Steer with your left thumb and slide to the outer edge to lean. Use Start and Skip for the two-button prompts.
+- **Gyro or gamepad.** Add motion steering without losing your touch layout. In Auto, a recognized controller hides the touch buttons and disconnecting it brings them back.
+- **Four graphics presets.** Start with Balanced at 30 FPS. Try Performance for steadier pacing or Quality for more detail. Ultra renders at native resolution. Lower presets support FSR 1.
+- **Unlimited Boost.** Choose **Game → Quick settings → Unlimited Boost** before launch. Practice runs leave progress and records unchanged. Restart the game after changing it in the in-game Game tab.
+- **Track fixes.** This release addresses missing road sections on Kuiper Outpost, a command memory crash on Chuoku Circuit and the clipped countdown ring.
 
-```
-bash android/deps/build_deps.sh        # SDL3, shaderc, volk, Vulkan headers, FFmpeg for arm64 (once)
-bash android/deps/build_gen_deps.sh    # the game code builder and seed generator: Python, its modules, zig (once)
-cd android && ./gradlew assembleDebug  # android/app/build/outputs/apk/debug/app-debug.apk
-```
+| Quality preset in the launcher | Quality with the performance overlay |
+|:---:|:---:|
+| ![Display settings](fusion/android/settings.jpg) | ![Quality sample](fusion/android/quality.jpg) |
 
-`./gradlew assembleRelease` makes the release build. Android installs an update only over an app signed with the same
-key, so every published APK (releases and the experimental builds) is signed with one fixed key (`LARECOMP_KEYSTORE`,
-`LARECOMP_KEYSTORE_PASSWORD`, alias `lasrecomp`; the workflows take it from the repository's secrets). Never make a new one:
-every player would have to uninstall, and lose the app's data folder, to update. `LARECOMP_VERSION_NAME` and
-`LARECOMP_VERSION_CODE` set the version; the code has to grow from build to build (the workflow uses minutes since
-2026-01-01).
+On the 2688 × 1216 test phone, the launcher estimated a 1176 × 532 base 3D view. The overlay showed 2016 × 912 at 30 FPS in this sample. Performance varies by track, driver and temperature.
 
-CMake's file lists are globs, read once: after a pull that adds a source file, delete `android/app/.cxx` or the link
-fails (or, worse, Gradle quietly keeps the old library).
+## Set up Android with the Windows launcher
 
-## How it differs from Linux
+1. Download the [Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Windows-x64.zip) and [Android APK](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Android-arm64.apk). Extract the ZIP to a new folder on your PC and open **FAST Fusion.exe**.
+2. Select your own FAST Fusion 1.4 game files. Wait for the first Windows build to finish. Open **Settings → Game** and choose **Build for Android → Build game pack**. Keep the launcher open until it says **Ready to copy**.
+3. Choose **Open folder**. Copy **FAST Fusion-Android.fastpack** from Downloads to your phone’s Downloads folder using USB or LocalSend. Allow at least 9 GB free on the phone before copying.
+4. Install and open the APK. Tap **Select game pack** and choose the local .fastpack. Wait for **Game files ready**, then tap **Play**. The first launch prepares shaders. On the Snapdragon 8 Elite test phone this took about 83 seconds, then about 9 seconds on the next launch. Timings vary by device.
 
-- `runtime/platform/linux.c` builds for Android too (`__ANDROID__` parts): the log goes to logcat (tag `LASRecomp`)
-  as well as `lasrecomp.log`, backtraces come from the unwinder, and the process can't restart itself.
-- The guest window moves (`LARECOMP_DYN_BASE`, `runtime/rt.h`): an app process is forked with its libraries already
-  mapped, so `runtime/main.c` picks a free spot from `/proc/self/maps`.
-- The data folder is `Android/data/com.lasrecomp.android/files`, in internal storage or on an SD card (Settings >
-  Storage, and the first row of the setup window): the app's own folder on each, the only places it can use by path
-  without a permission. The SD card's is named in `data_root.txt` as on the desktop, and the data moves with the
-  desktop's move (`runtime/paths.c`); the activity starts the app again after it. The fonts and icon are copied from
-  the APK to the app's internal storage at start, where `rt_resource` finds them.
-- Every Vulkan function comes through volk: Android's loader exports only Vulkan 1.1 before API 33.
-- The swapchain is pre-rotated: phone and handheld panels are portrait underneath, so the images are made in the
-  panel's orientation and everything drawn into them is turned (`present.vert`, the menus, the menu glass, the
-  screenshot readback). Otherwise the compositor turns every frame on the GPU (CLIENT composition with ROT_90 in
-  `dumpsys SurfaceFlinger`). `LARECOMP_VK_PRETRANSFORM=0` restores the old way.
-- The Vulkan driver can be the system's or a driver package the player picks (Settings > System), loaded through
-  libadrenotools (`runtime/nvn/vulkan/android_driver.c`). Only Adreno has packages (Turnip): a replacement driver has
-  to talk to the phone's own kernel driver. A package that offers no GPU falls back to the system's driver.
-- Phones under 10 GB of RAM don't import the guest heap; shader memory goes through copies. The CPU and GPU still
-  overlap on that path (the GPU's stores reach guest memory a frame later, and the CPU's writes win where both wrote).
-- Some drivers list no BC6H / BC7 (Samsung's Xclipse): those textures are decoded on the CPU, as ASTC is in the
-  emulator. The other per-GPU defaults are in [vulkan-gpu-defaults.md](vulkan-gpu-defaults.md).
-- Dynamic resolution counts the GPU as paced from the start (`runtime/nvn/output_scale.c`): a phone's GPU clock drops
-  until the frame just fits, so its GPU time reads about 90% of the frame at any resolution and can't predict a step.
-  Dynamic goes by late frames instead, and the resolution that went late is a ceiling for a while.
-  `LARECOMP_DYN_PACED=0` uses the desktop's rules. The thermal state that iOS feeds it (its heat rules) isn't read on
-  Android yet.
-- The game files folder comes from Android's folder picker (a `content://` folder, not a path): the setup copies
-  exefs and romfs through the storage framework into the data folder.
-- The game code is built on the device as on the desktop (`runtime/gamebuild.c`): the generator runs on Python for
-  Android, and zig compiles for `aarch64-linux-musl` and links against `libmain.so`. Android runs programs only from
-  the app's native library folder, so Python's launcher and zig ship there as `lib*.so`; the rest is unpacked from
-  `assets/gen.zip` at the first start after an install or update. The library is loaded from a copy in internal
-  storage, since shared storage is mounted noexec.
-- The randomizer's seed generator runs the same way: Python runs `tools/rando/las_headless.py` from the unpacked files
-  (PyInstaller, which makes the desktop's `rando-gen`, has no Android target). `build_gen_deps.sh` builds its compiled
-  modules (oead, quicktex, Pillow's core, Keystone) for that Python; they load from internal storage like Python's own.
-  Shared storage has no symlinks, so the room shuffle's scratch folder goes in internal storage
-  (`LARECOMP_RANDO_SCRATCH`). A seed takes about five minutes on a Snapdragon 865.
+**Upgrading from Preview 1?** Install the new APK over the preview and build a fresh pack with Windows v1.0.0. The old pack uses a different code ID. Keep your pack private. No game data is included in the downloads.
 
-## Testing in the emulator
+## Android gameplay gallery
 
-An arm64 system image (API 35, Google APIs) with host GPU runs the start screen on a Mac with Apple Silicon:
+We tested **all 15 tracks** in Time Attack on Android. Here are a few highlights.
 
-```
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.lasrecomp.android/com.lasrecomp.LASRecompActivity
-adb logcat -s LASRecomp
-```
+| Port Genkai - Boost | Chuoku Circuit - Standard |
+|:---:|:---:|
+| ![Port Genkai](fusion/android/port-genkai.jpg) | ![Chuoku Circuit](fusion/android/chuoku-circuit.jpg) |
 
-The desktop's debug switches ([debug-hooks.md](debug-hooks.md)) are passed with the launch (debug builds only):
-`adb shell am start -n com.lasrecomp.android/com.lasrecomp.LASRecompActivity --es LARECOMP_LOG_SKIPS 1`.
+| Nensho Crater - Boost | Tempesta - Standard |
+|:---:|:---:|
+| ![Nensho Crater](fusion/android/nensho-crater.jpg) | ![Tempesta](fusion/android/tempesta.jpg) |
 
-The emulator draws the start screen and the movies, but not the game's world: its Vulkan goes to the Mac through
-gfxstream and MoltenVK, whose translation of the game's shaders to Metal fails to compile ("call to 'fmin' is
-ambiguous"), so those draws are skipped. A phone's GPU compiles them directly; the game itself runs there.
+| Mori Icepark - Boost | Vanilla Haze - Standard |
+|:---:|:---:|
+| ![Mori Icepark](fusion/android/mori-icepark.jpg) | ![Vanilla Haze](fusion/android/vanilla-haze.jpg) |
 
-The emulator's keyboard can't hold a key: each key event from the host arrives as a press with its release a few
-microseconds later (and again on every key repeat), so held keys such as WASD walk in tiny steps. A real keyboard on
-a phone holds keys normally.
+| Sunahara Plains - Boost | Zenshoh Habitat - Standard |
+|:---:|:---:|
+| ![Sunahara Plains](fusion/android/sunahara-plains.jpg) | ![Zenshoh Habitat](fusion/android/zenshoh-habitat.jpg) |
 
-## Testing on a device
+| Ship selection | Track selection |
+|:---:|:---:|
+| ![Ship selection](fusion/android/ship-selection.jpg) | ![Track selection](fusion/android/track-selection.jpg) |
 
-```
-adb install -r -d android/app/build/outputs/apk/release/app-release.apk   # -d: allows an older version code
-```
+## Testing and limits
 
-An install keeps the data folder (settings, saves, the built game code). The game code is rebuilt only when its code ID
-changes (`android/app/.cxx/RelWithDebInfo/*/arm64-v8a/build.ninja` names it), so most updates start at once.
+Automated Time Attack runs reached the end of lap three on all 15 tracks across development builds on a Snapdragon 8 Elite with Adreno 830. Championship and Super Hero Mode reached races. These runs check race progression. Visual issues may remain.
 
-Launch switches work only in debuggable builds. A muted test launch with its own settings and saves:
+- **Unsupported test device.** The Adreno 619 phone lacked Vulkan 1.3 on its stock driver. It rebooted during testing and showed severe graphics errors at reduced load with an alternate driver. The reboot cause is unknown.
+- **Still to verify.** Physical Bluetooth controllers, multiplayer and other GPU families. Controller connection and disconnection used a virtual gamepad.
+- **Other platforms.** [Windows remains stable](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Windows-x64.zip). The [Linux AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.0/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) is experimental. Physical Steam Deck testing is pending.
 
-```
-adb shell am start -S -n com.lasrecomp.android/com.lasrecomp.LASRecompActivity \
-  --es LARECOMP_SETTINGS <ini> --es LARECOMP_SAVE_DIR <dir> \
-  --es LARECOMP_NO_AUDIO 1 --es LARECOMP_NO_MOVIE_AUDIO 1 --es LARECOMP_NO_LAUNCHER 1
-```
+## Touch controls
 
-`adb shell input keyevent` doesn't reach the game. `lasrecomp.log` is in the data folder (on an SD card:
-`/storage/<card>/Android/data/com.lasrecomp.android/files/LAS Recomp`); its `[dynres]` and `[pace]` lines say what
-Dynamic and the frame pacer did and why.
+| Buttons · slide to the edge to lean | Touch zones · hold a side for two seconds |
+|:---:|:---:|
+| ![Buttons layout](fusion/android/buttons.jpg) | ![Touch zones layout](fusion/android/zones.jpg) |
 
-## Tested devices
+Choose **Controls → Race layout** in the launcher or **Touch controls → Race layout** in game. Both layouts support gyro steering. Tap the arrow and pencil during a race to customize positions and sizes. Slide up from Gas to lock acceleration. Jump and Switch give a short vibration when enabled.
 
-Retroid Pocket 5 (Snapdragon 865, Adreno 650, Turnip 26.3.0 R6):
+- Tap Start on the title screen. Use the D-pad, OK and Back to navigate. Tap Skip during a track flyover.
+- **Buttons** is the default. Slide to the outer edge to lean. Switch sits above Jump.
+- **Touch zones** divides the lower left into two steering regions. Hold one side for two seconds to lean. Crossing the divider restarts the timer. Jump sits above Switch.
+- **Gas** stays above Boost. Start on Gas and swipe up to lock. Tap Gas again to release. The strip above Gas only responds to a swipe starting on Gas.
+- **Switch and Jump** give a short tactile pulse when vibration is enabled. Android system haptic settings also apply.
+- Choose a layout in **Controls** or in-game **Touch controls**. Use the top-right arrow to open the toolbar, edit the layout or access settings.
+- Enable **Gyro steering** in launcher Controls or in-game Touch controls. Your button layout stays the same. Adjust sensitivity, dead zone and inversion there. Choose Recenter and hold the phone steady as driving resumes. Motion falls back to tilt if there is no gyroscope.
 
-- 60 FPS target: Dynamic with a 360p minimum. It averages 540p-756p, and needs 360p in heavy areas such as the swamp.
-- 30 FPS target: Dynamic. It averages 972p-1080p; Dynamic is needed because 1080p can't quite be held at times.
+## Controller and practice
+
+Connect a gamepad over USB or Bluetooth. Auto hides touch controls while a recognized gamepad is connected. Disconnect to restore them. Choose Always if you also want the touch layout. Use the D-pad and lower face button to navigate the launcher.
+
+Turn on **Unlimited Boost** under **Game → Quick settings** before starting the game for practice. Boost refills automatically. Game progress and times are not saved in this mode. Restart the game after changing this option during a race.
+
+## Graphics
+
+Balanced targets 30 FPS by default. Try Performance if frame times are uneven. Use Quality or Ultra only if your device can sustain the extra load. Ultra uses native resolution. Frame generation is off.
+
+## Developer build
+
+Use JDK 17, Android SDK 36, NDK 30.0.16248370 and CMake 3.30.4. Run the runtime dependency script android/deps/build_deps.sh, then run ./gradlew assembleDebug from android. The APK build excludes the on-device code generator and compiler. Keep release signing keys outside the repository.

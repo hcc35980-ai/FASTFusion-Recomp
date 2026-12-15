@@ -22,6 +22,14 @@ public class PlayService extends Service {
     private static final String CHANNEL = "play";
     private static final int ID = 4201;
 
+    private static volatile boolean preparing;
+
+    static void setPreparing(Context c, boolean active) {
+        if (preparing == active) return;
+        preparing = active;
+        start(c);
+    }
+
     static void start(Context c) {
         try {
             c.startForegroundService(new Intent(c, PlayService.class));
@@ -48,8 +56,8 @@ public class PlayService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_pause)
-            .setContentTitle("LAS Recomp is open")
-            .setContentText("The game waits paused where you left it.")
+            .setContentTitle(preparing ? "Preparing FAST Fusion" : "FAST Fusion is open")
+            .setContentText(preparing ? "Setup in progress. Tap to see progress." : "Tap to return to the game.")
             .setOngoing(true)
             .setContentIntent(pi)
             .build();
@@ -65,6 +73,7 @@ public class PlayService extends Service {
 
     @Override
     public void onDestroy() {
+        preparing = false;
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

@@ -41,7 +41,7 @@ static const char *const k_text_speed_keys[N_TEXT_SPEEDS] = {"normal", "fast", "
 
 // the on-screen controls' ini names (touch_ctl_<name>; runtime/ui/mobile/touch_controls.mm's order)
 const char *touch_control_name(int i) {
-    static const char *const names[TOUCH_NCTL] = {"stick", "a", "b", "x", "y", "l", "r", "zl", "zr", "plus", "minus", "menu", "start", "edit"};
+    static const char *const names[TOUCH_NCTL] = {"stick", "a", "b", "x", "y", "l", "r", "zl", "zr", "plus", "minus", "menu", "start", "edit", "go"};
     return i >= 0 && i < TOUCH_NCTL ? names[i] : "";
 }
 
@@ -60,9 +60,12 @@ Settings g_settings = {
     .rumble = true,
     .shader_prep = true,
     .shader_wait = true,
+#ifdef __ANDROID__
+    .motion_blur = false,
+    .fusion_mode = 0,
+#else
     .motion_blur = true,
-    .vignette = true,
-    .chromatic_aberration = true,
+#endif
     .colour_brightness = 100,
     .colour_gamma = 100,
     .colour_saturation = 100,
@@ -75,6 +78,10 @@ Settings g_settings = {
     .touch_edit_button = true,
     .touch_hide_xy_hud = true,  // (the on-screen X / Y show the items)
     .touch_size = 1.0f,
+#ifdef __ANDROID__
+    .touch_steer = 1,
+#endif
+    .tilt_sens = 100, .slide_sens = 100, .tilt_dead = 2,
     .inv_keys = true,
     .tracker = true,
     .tracker_filters = -1,
@@ -191,13 +198,132 @@ const char *settings_language_name(void) {
 }
 
 int g_default_upscaler = UPSCALE_SHARP;
+#ifdef __ANDROID__
+int g_default_res_mode = RES_Q62;
+#else
 int g_default_res_mode = RES_MATCH;
+#endif
 bool g_gpu_integrated;
 
 static const char *res_name(int m) {
     static char n[8];
     if (m >= 1 && m <= 8) { snprintf(n, sizeof n, "%dx", m); return n; }
-    return m == RES_Q75 ? "75%" : m == RES_Q50 ? "50%" : m == RES_Q25 ? "25%" : "match";
+    return m == RES_Q75 ? "75%" : m == RES_Q62 ? "62%" : m == RES_Q50 ? "50%" : m == RES_Q25 ? "25%" : "match";
+}
+
+const char *const phone_presets[4] = {"Performance", "Balanced", "Quality", "Ultra"};
+static const int phone_res[] = {RES_Q50, RES_Q62, RES_Q75, RES_MATCH};
+
+int phone_preset(void) {
+    if (g_settings.dyn_res || g_settings.motion_blur || (!g_settings.upscaler_auto && g_settings.upscaler != UPSCALE_FSR1) ||
+        g_settings.antialias != AA_OFF) return -1;
+    for (int i = 0; i < 4; ++i)
+        if ((g_settings.res_auto ? g_default_res_mode : g_settings.res_mode) == phone_res[i] && g_settings.fusion_mode == (i == 3 ? 1 : 0)) return i;
+    return -1;
+}
+
+void phone_apply_preset(int i) {
+    if (i < 0 || i >= 4) return;
+    // On Adreno 830 the game's Performance path adds compute passes and
+    // lowers throughput even at 25%. Scale the lighter Quality path instead.
+    g_settings.fusion_mode = i == 3 ? 1 : 0;  // Pure draws the scene at the output size.
+    g_settings.motion_blur = g_settings.res_auto = g_settings.dyn_res = g_settings.upscaler_auto = false;
+    g_settings.upscaler = UPSCALE_FSR1;
+    g_settings.antialias = AA_OFF;
+    g_settings.res_mode = phone_res[i];
+}
+
+#ifdef __ANDROID__
+#include <SDL3/SDL.h>
+// One local measurement per preset. Keep QA runs separate via SETTINGS_FILE.
+typedef struct { int w, h, target, aspect, fps, busy; } PhoneResult;
+static PhoneResult results[4];
+static int warned = -1;
+static Uint64 warn_until;
+static void phone_stats_file(bool write) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s.racing", SETTINGS_FILE);
+    FILE *f = fopen(path, write ? "w" : "r");
+    if (!f) return;
+    for (int i = 0; i < 4; i++) {
+        PhoneResult *r = results + i;
+        if (write) fprintf(f, "%d %d %d %d %d %d\n", r->w,r->h,r->target,r->aspect,r->fps,r->busy);
+        else if (fscanf(f,"%d%d%d%d%d%d",&r->w,&r->h,&r->target,&r->aspect,&r->fps,&r->busy) != 6) {
+            memset(r,0,sizeof *r);
+            break;
+        }
+    }
+    fclose(f);
+}
+void phone_measure(int w, int h, unsigned frames, double seconds, long long gpu_ns, bool racing) {
+    static int prev = -1, tw, th, target, aspect;
+    // The scene mode and pacing do not fully switch until the next boot.
+    static int launch_mode = -1, launch_cap;
+    if (launch_mode < 0) launch_mode = g_settings.fusion_mode, launch_cap = settings_fusion_30() ? 30 : 60;
+    if (launch_mode != g_settings.fusion_mode || launch_cap != (settings_fusion_30() ? 30 : 60)) racing = false;
+    static long long gpu_start;
+    static double duration;
+    static unsigned count;
+    int i = phone_preset(), cap = settings_fusion_30() ? 30 : 60;
+    if (!racing || i < 0 || i != prev || w != tw || h != th || cap != target ||
+        aspect != g_settings.aspect || seconds > 4 || seconds <= 0) {
+        prev = racing ? i : -1;
+        tw = w; th = h; target = cap; aspect = g_settings.aspect;
+        gpu_start = gpu_ns; duration = 0; count = 0;
+        return;
+    }
+    duration += seconds;
+    count += frames;
+    if (duration < 20) return;
+    int busy = gpu_start >= 0 && gpu_ns > gpu_start ? (int)fmin(100, (gpu_ns-gpu_start)/(duration*1e7)+0.5) : -1;
+    results[i] = (PhoneResult){w,h,cap,aspect,(int)lround(count/duration),busy};
+    LOG("[phone] %s %dx%d %d/%d fps, GPU %d%%\n",phone_presets[i],w,h,results[i].fps,cap,busy);
+    phone_stats_file(true);
+    gpu_start = gpu_ns; duration = 0; count = 0;
+}
+static bool relevant(int i, int w, int h) {
+    if (i < 0 || i >= 4) return false;
+    PhoneResult r = results[i];
+    return r.w == w && r.h == h && r.aspect == g_settings.aspect && r.target == (settings_fusion_30() ? 30 : 60);
+}
+static bool slow(int i) { return results[i].fps < results[i].target * 0.95; }
+const char *phone_advice(int w, int h) {
+    static char msg[220];
+    if (warned >= 0 && SDL_GetTicks() < warn_until)
+        return "Below target. A higher preset may slow races. Select it again to continue.";
+    int i = phone_preset();
+    if (!relevant(i,w,h)) i = 1;
+    if (!relevant(i,w,h)) return "Start with Balanced. Race for 20 seconds for a recommendation.";
+    PhoneResult r = results[i];
+    const char *tip = (slow(i) || r.busy >= 94) ? (i ? "Try a lower preset." : r.target == 60 ? "Try 30 fps." : "Keep Performance.") :
+        (i < 3 && r.busy > 0 && r.busy < 78 ? "Try a higher preset." : "Keep this preset.");
+    snprintf(msg,sizeof msg,"%s averaged %d of %d fps. %s",phone_presets[i],r.fps,r.target,tip);
+    return msg;
+}
+bool phone_select(int i, int w, int h) {
+    if (i < 0 || i >= 4) return false;
+    int current = phone_preset();
+    bool low = (current >= 0 && i > current && relevant(current,w,h) && slow(current)) ||
+               (i > 1 && i > current && relevant(1,w,h) && slow(1));
+    if (low && (warned != i || SDL_GetTicks() >= warn_until)) {
+        warned = i; warn_until = SDL_GetTicks()+8000;
+        return false;
+    }
+    warned = -1;
+    phone_apply_preset(i);
+    return true;
+}
+#else
+const char *phone_advice(int w, int h) { return "Graphics and frame rate"; }
+bool phone_select(int i, int w, int h) { phone_apply_preset(i); return true; }
+#endif
+
+bool settings_fusion_30(void) {
+#ifdef __ANDROID__
+    return g_settings.fusion_fps != 1;
+#else
+    return g_settings.fusion_fps == 2;
+#endif
 }
 
 void settings_resolve_defaults(bool integrated) {
@@ -206,6 +332,10 @@ void settings_resolve_defaults(bool integrated) {
     g_gpu_integrated = integrated;
     g_default_upscaler = integrated ? UPSCALE_BILINEAR : UPSCALE_SHARP;
     g_default_res_mode = RES_MATCH;  // (Dynamic is not a default until it is reliable: user 2026-10-18)
+#ifdef __ANDROID__
+    // Balanced mobile default. Leave GPU headroom for effects and sustained play.
+    g_default_upscaler = UPSCALE_FSR1, g_default_res_mode = RES_Q62;
+#endif
     if (g_settings.upscaler_auto) g_settings.upscaler = g_default_upscaler;
     if (g_settings.res_auto) g_settings.res_mode = g_default_res_mode;
     LOG("[settings] %s GPU: upscaler %s (%s), resolution %s (%s)%s, anti-aliasing %s\n", integrated ? "integrated" : "discrete / other",
@@ -218,16 +348,10 @@ void settings_load(void) {
     static bool loaded;
     if (loaded) return;
     loaded = true;
-    FILE *f = fopen(SETTINGS_FILE, "r");
-#if defined(__linux__) && !defined(__ANDROID__)
-    // A new Deck profile starts in the game's Performance mode. Never override
-    // a player's saved choices or force the resolution of an external display.
-    const char *deck = getenv("SteamDeck");
-    if (!f && deck && !strcmp(deck, "1")) {
-        g_settings.fusion_mode = 2;
-        LOG("[settings] Steam Deck: Performance mode for first launch\n");
-    }
+#ifdef __ANDROID__
+    phone_stats_file(false);
 #endif
+    FILE *f = fopen(SETTINGS_FILE, "r");
     if (!f) return;
     char line[256];
     bool tip_key = false, aspect_key = false;
@@ -273,10 +397,6 @@ void settings_load(void) {
             for (int i = 1; i < N_FPS_CORNERS; i++)
                 if (!strcmp(val, corners[i])) g_settings.fps_corner = i;
         }
-        else if (!strcmp(key, "fusion_fps_cap")) {
-            int n = atoi(val);
-            g_settings.fusion_fps_cap = n >= 30 && n < 60 ? n : 0;
-        }
         else if (!strcmp(key, "frame_interp")) g_settings.frame_interp = atoi(val) != 0;
         else if (!strcmp(key, "metal_hud")) g_settings.metal_hud = atoi(val) != 0;
         else if (!strcmp(key, "resolution")) {  // (auto: never chosen, the GPU's default)
@@ -286,7 +406,7 @@ void settings_load(void) {
             // ("dynamic": older files, when Dynamic was one of these - its toggle now, over Match display)
             if (!strcmp(val, "dynamic")) { g_settings.dyn_res = true, g_settings.res_mode = RES_MATCH; continue; }
             g_settings.res_mode = (!strcmp(val, "75%") || !strcmp(val, "67%")) ? RES_Q75 :
-                                  !strcmp(val, "50%") ? RES_Q50 : !strcmp(val, "25%") ? RES_Q25 :
+                                  !strcmp(val, "62%") ? RES_Q62 : !strcmp(val, "50%") ? RES_Q50 : !strcmp(val, "25%") ? RES_Q25 :
                                   (n >= 1 && n <= 4) ? n : n > 4 ? 4 : RES_MATCH;  // (5x-8x were removed)
         }
         else if (!strcmp(key, "upscaler")) {  // (metalfx / fsr1: this OS's; auto: never chosen, the GPU's default)
@@ -315,6 +435,13 @@ void settings_load(void) {
         else if (!strcmp(key, "touch_edit_button")) g_settings.touch_edit_button = atoi(val) != 0;
         else if (!strcmp(key, "touch_hide_xy_hud")) g_settings.touch_hide_xy_hud = atoi(val) != 0;
         else if (!strcmp(key, "touch_dpad")) g_settings.touch_dpad = atoi(val) != 0;
+        else if (!strcmp(key, "touch_steer"))
+            g_settings.touch_steer = !strcmp(val, "zones") ? 4 : !strcmp(val, "buttons") ? 1 : !strcmp(val, "tilt") ? 2 : !strcmp(val, "tilt+slider") ? 3 : 0;
+        else if (!strcmp(key, "tilt_sensitivity")) { int n = atoi(val); g_settings.tilt_sens = n < 25 ? 25 : n > 250 ? 250 : n; }
+        else if (!strcmp(key, "slide_sensitivity")) { int n = atoi(val); g_settings.slide_sens = n < 25 ? 25 : n > 250 ? 250 : n; }
+        else if (!strcmp(key, "tilt_dead")) { int n = atoi(val); g_settings.tilt_dead = n < 0 ? 0 : n > 10 ? 10 : n; }
+        else if (!strcmp(key, "gyro_steer")) g_settings.gyro_steer = atoi(val) != 0;
+        else if (!strcmp(key, "tilt_invert")) g_settings.tilt_invert = atoi(val) != 0;
         else if (!strcmp(key, "touch_size")) g_settings.touch_size = (float)atof(val);
         else if (!strncmp(key, "touch_ctl_", 10)) {  // (the layout editor: x, y, size, hidden)
             for (int i = 0; i < TOUCH_NCTL; i++) {
@@ -343,9 +470,8 @@ void settings_load(void) {
         else if (!strcmp(key, "shader_wait")) g_settings.shader_wait = atoi(val) != 0;
         else if (!strcmp(key, "update_check")) g_settings.update_check = atoi(val) != 0;
         else if (!strcmp(key, "motion_blur")) g_settings.motion_blur = atoi(val) != 0;
-        else if (!strcmp(key, "vignette")) g_settings.vignette = atoi(val) != 0;
-        else if (!strcmp(key, "chromatic_aberration")) g_settings.chromatic_aberration = atoi(val) != 0;
-        else if (!strcmp(key, "graphics_mode")) g_settings.fusion_mode = !strcmp(val, "pure") ? 1 : !strcmp(val, "performance") ? 2 : 0;
+        else if (!strcmp(key, "frame_rate")) g_settings.fusion_fps = !strcmp(val, "60") ? 1 : !strcmp(val, "30") ? 2 : 0;
+        else if (!strcmp(key, "graphics_mode")) g_settings.fusion_mode = !strcmp(val, "pure") ? 1 : !strcmp(val, "performance") ? 2 : !strcmp(val, "ultra") ? 3 : 0;
         else if (!strcmp(key, "colour_profile")) g_settings.colour_profile = atoi(val) >= 0 && atoi(val) < 5 ? atoi(val) : 0;
         else if (!strcmp(key, "colour_brightness")) g_settings.colour_brightness = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
         else if (!strcmp(key, "colour_gamma")) g_settings.colour_gamma = atoi(val) < 50 ? 50 : atoi(val) > 150 ? 150 : atoi(val);
@@ -464,7 +590,6 @@ void settings_save(void) {
         fprintf(f, "fps_corner = %s\n", corners[c > 0 && c < N_FPS_CORNERS ? c : FPS_TOP_LEFT]);
         fprintf(f, "fps_advanced = %d\n", g_settings.fps_advanced);
     }
-    fprintf(f, "fusion_fps_cap = %d\n", g_settings.fusion_fps_cap);
     fprintf(f, "frame_interp = %d\n", g_settings.frame_interp);
 #ifdef __APPLE__
     fprintf(f, "metal_hud = %d\n", g_settings.metal_hud);
@@ -490,6 +615,10 @@ void settings_save(void) {
             g_settings.touch_hide_xy_hud, g_settings.touch_edit_button);
     fprintf(f, "touch_size = %.2f\n", g_settings.touch_size);
     fprintf(f, "touch_dpad = %d\n", g_settings.touch_dpad);
+    fprintf(f, "gyro_steer = %d\n", g_settings.gyro_steer);
+    fprintf(f, "touch_steer = %s\ntilt_sensitivity = %d\nslide_sensitivity = %d\ntilt_dead = %d\ntilt_invert = %d\n",
+            g_settings.touch_steer == 4 ? "zones" : g_settings.touch_steer == 1 ? "buttons" : g_settings.touch_steer == 2 ? "tilt" : g_settings.touch_steer == 3 ? "tilt+slider" : "slider",
+            g_settings.tilt_sens, g_settings.slide_sens, g_settings.tilt_dead, g_settings.tilt_invert);
     {
         for (int i = 0; i < TOUCH_NCTL; i++)
             if (g_settings.touch_moved[i] || g_settings.touch_hidden[i] || (g_settings.touch_scale[i] > 0.1f && fabsf(g_settings.touch_scale[i] - 1) > 0.01f))
@@ -508,8 +637,8 @@ void settings_save(void) {
     fprintf(f, "pause_unfocused = %d\nremember_window = %d\n", g_settings.pause_unfocused, g_settings.remember_window);
     fprintf(f, "shader_prep = %d\nshader_wait = %d\n", g_settings.shader_prep, g_settings.shader_wait);
     fprintf(f, "update_check = %d\nmotion_blur = %d\ndesktop_shortcut = %d\n", g_settings.update_check, g_settings.motion_blur, g_settings.desktop_shortcut);
-    fprintf(f, "vignette = %d\nchromatic_aberration = %d\n", g_settings.vignette, g_settings.chromatic_aberration);
-    fprintf(f, "graphics_mode = %s\n", g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : "quality");
+    fprintf(f, "frame_rate = %s\n", g_settings.fusion_fps == 1 ? "60" : g_settings.fusion_fps == 2 ? "30" : "auto");
+    fprintf(f, "graphics_mode = %s\n", g_settings.fusion_mode == 1 ? "pure" : g_settings.fusion_mode == 2 ? "performance" : g_settings.fusion_mode == 3 ? "ultra" : "quality");
     fprintf(f, "colour_profile = %d\ncolour_brightness = %d\ncolour_gamma = %d\ncolour_saturation = %d\n", g_settings.colour_profile,
             g_settings.colour_brightness, g_settings.colour_gamma, g_settings.colour_saturation);
     if (g_settings.game_w > 0 && g_settings.game_h > 0) fprintf(f, "game_window_size = %dx%d\n", g_settings.game_w, g_settings.game_h);

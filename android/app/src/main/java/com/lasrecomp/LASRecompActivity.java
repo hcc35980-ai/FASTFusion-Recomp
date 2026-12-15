@@ -33,6 +33,36 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public class LASRecompActivity extends SDLActivity {
+    private android.os.PowerManager.WakeLock setupLock;
+
+    private void finishSetupPower() {
+        if (setupLock != null && setupLock.isHeld()) setupLock.release();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    public void setupActive(boolean active) {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            PlayService.setPreparing(this, active);
+            if (!active) {
+                finishSetupPower();
+                return;
+            }
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (setupLock == null) {
+                android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+                setupLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "FASTFusion:setup");
+                setupLock.setReferenceCounted(false);
+            }
+            setupLock.acquire(60L * 60 * 1000);
+        });
+    }
+
+    public void touchTick() {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(
+            android.view.HapticFeedbackConstants.CLOCK_TICK));
+    }
+
     private static final String TAG = "LASRecomp";
 
     @Override
@@ -45,7 +75,6 @@ public class LASRecompActivity extends SDLActivity {
         try {
             copyAssets("res", new File(getFilesDir(), "res"));
             Os.setenv("LARECOMP_NATIVE_LIB_DIR", getApplicationInfo().nativeLibraryDir, true);
-            Os.setenv("LARECOMP_GEN_DIR", new File(getFilesDir(), "gen").getAbsolutePath(), true);
             // the app's folder on a removable SD card, if one is in (runtime/ui/launcher.mm storage_rows: the data
             // folder there or in internal storage, both usable by path without any permission)
             String sd = "";
@@ -71,50 +100,9 @@ public class LASRecompActivity extends SDLActivity {
         } catch (IOException | ErrnoException e) {
             Log.e(TAG, "setting up the app's files: " + e);
         }
-        unpackBuilder();
         self = this;
         super.onCreate(state);
         setWindowStyle(true);  // (SDL's immersive full screen: no status or navigation bar)
-    }
-
-    // The game code builder's files (assets/gen.zip: Python's standard library, the bindings, the generator, zig's lib/,
-    // the headers) into <internal files>/gen, once per install or update, on a thread of its own: tens of thousands of
-    // files. gen/.ready marks it done (runtime/gamebuild.c waits for it).
-    private void unpackBuilder() {
-        File dir = new File(getFilesDir(), "gen"), ready = new File(dir, ".ready");
-        String stamp;
-        try {
-            stamp = Long.toString(getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime);
-        } catch (Exception e) {
-            stamp = "?";
-        }
-        try (InputStream in = new java.io.FileInputStream(ready)) {
-            if (new String(in.readAllBytes()).equals(stamp)) return;
-        } catch (IOException e) {
-            // (not unpacked yet, or from another install)
-        }
-        final String id = stamp;
-        new Thread(() -> {
-            long t0 = System.nanoTime();
-            ready.delete();
-            deleteTree(dir);
-            byte[] buf = new byte[1 << 16];
-            try (ZipInputStream z = new ZipInputStream(new java.io.BufferedInputStream(getAssets().open("gen.zip"), 1 << 16))) {
-                for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
-                    File f = new File(dir, e.getName());
-                    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) continue;
-                    if (e.isDirectory()) { f.mkdirs(); continue; }
-                    f.getParentFile().mkdirs();
-                    try (OutputStream o = new FileOutputStream(f)) {
-                        for (int k; (k = z.read(buf)) > 0; ) o.write(buf, 0, k);
-                    }
-                }
-                try (OutputStream o = new FileOutputStream(ready)) { o.write(id.getBytes()); }
-                Log.i(TAG, "game code builder unpacked in " + (System.nanoTime() - t0) / 1000000 + " ms");
-            } catch (IOException e) {
-                Log.e(TAG, "unpacking the game code builder: " + e);
-            }
-        }, "unpack-builder").start();
     }
 
     // ---- the Vulkan driver package (Settings > Game files: runtime/ui/launcher.mm). It takes effect at the next start:
@@ -225,7 +213,7 @@ public class LASRecompActivity extends SDLActivity {
     private void showDriverError(String extra) {
         String msg = dlgText + (extra != null ? "\n\n" + extra : "");
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("LAS Recomp").setMessage(msg).setCancelable(false);
+            .setTitle("FAST Fusion Recomp").setMessage(msg).setCancelable(false);
         if (snapdragon())  // (elsewhere no package can help: Close, or back to the phone's own driver)
             b.setPositiveButton("Choose a driver package", (d, w) -> {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -475,6 +463,7 @@ public class LASRecompActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        finishSetupPower();
         PlayService.stop(this);
         super.onDestroy();
     }
@@ -547,23 +536,16 @@ public class LASRecompActivity extends SDLActivity {
         return null;
     }
 
-    // As runtime/ui/launcher.mm find_game: exefs = the folder with main and main.npdm, romfs = the folder with
-    // region_common, at most 4 levels down; game packages instead of files make it unusable.
+    // Require a matched pair from one game folder.
     private boolean unusable;
     private void findGame(Uri tree, Doc dir, int depth, Doc[] found) {
-        if (depth > 4 || (found[0] != null && found[1] != null)) return;
         List<Doc> kids = children(tree, dir.id);
-        if (found[0] == null && child(kids, "main") != null && child(kids, "main.npdm") != null) found[0] = dir;
-        Doc rc = child(kids, "region_common");
-        if (found[1] == null && rc != null && rc.isDir()) found[1] = dir;
-        for (Doc k : kids) {
-            String n = k.name.toLowerCase();
-            if (macJunk(k.name)) continue;
-            if (n.endsWith(".xci") || n.endsWith(".nsp") || n.endsWith(".nca") || n.endsWith(".nsz") || n.endsWith(".xcz"))
-                unusable = true;
-        }
-        for (Doc k : kids)
-            if (k.isDir() && !k.name.startsWith(".") && !k.name.equals("region_common")) findGame(tree, k, depth + 1, found);
+        Doc exe = child(kids, "exefs"), rom = child(kids, "romfs");
+        if (exe == null || rom == null || !exe.isDir() || !rom.isDir()) return;
+        List<Doc> files = children(tree, exe.id);
+        if (child(files, "main") == null || child(files, "sdk") == null) return;
+        found[0] = exe;
+        found[1] = rom;
     }
 
     private long treeBytes(Uri tree, Doc dir) {
@@ -580,6 +562,8 @@ public class LASRecompActivity extends SDLActivity {
         for (Doc k : children(tree, dir.id)) {
             if (nativeImportCancelled()) return false;
             if (macJunk(k.name)) continue;
+            if (k.name.isEmpty() || k.name.equals(".") || k.name.equals("..") || k.name.contains("/"))
+                throw new IOException("Invalid game file name");
             File dst = new File(to, k.name);
             if (k.isDir()) {
                 if (!copyTree(tree, k, dst)) return false;
@@ -596,6 +580,18 @@ public class LASRecompActivity extends SDLActivity {
             nativeImportProgress(done, total);
         }
         return true;
+    }
+
+    // FAST: a picked file (the game pack) opened for the native code, which reads it directly from this descriptor
+    // (runtime/platform/android_storage.c android_open_uri). -1: it can't be opened.
+    public int openUriFd(String uri) {
+        try {
+            android.os.ParcelFileDescriptor p = getContentResolver().openFileDescriptor(Uri.parse(uri), "r");
+            return p != null ? p.detachFd() : -1;
+        } catch (Exception e) {
+            Log.e(TAG, "opening " + uri + ": " + e);
+            return -1;
+        }
     }
 
     // The setup's copy (its own thread): exefs and romfs from the picked folder into dst/exefs and dst/romfs.

@@ -684,6 +684,26 @@ static void create_device(void) {
         ext[n_ext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
         ext[n_ext++] = VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME;
     }
+#ifdef __ANDROID__
+    // (the memory sharing probe, android_driver.c vk_android_mem_probe: what Qualcomm's driver offers in place of dma-buf)
+    if (!g_vk.dmabuf && has_ext(ep, ne, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME)) ext[n_ext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
+    if (has_ext(ep, ne, "VK_ANDROID_external_memory_android_hardware_buffer") && has_ext(ep, ne, "VK_EXT_queue_family_foreign")) {
+        ext[n_ext++] = "VK_ANDROID_external_memory_android_hardware_buffer";
+        ext[n_ext++] = "VK_EXT_queue_family_foreign";
+            // Qualcomm's driver has no host-pointer import and no dma-buf export, but it takes Android hardware buffers
+        // as memory: the guest heap is made of them, mapped at HEAP_BASE (exec.c guest_heap_ahb), and its chunks are
+        // buffers bound inside them - an import as far as the rest is concerned. On by default for Adreno 8xx on
+        // Qualcomm's driver with 11 GB of RAM or more (all of HEAP_MAX is real memory from the start: 6 GB);
+        // LARECOMP_VK_HEAP_AHB=0 / 1: off / on anyway (a Qualcomm GPU).
+        const char *ha = getenv("LARECOMP_VK_HEAP_AHB");
+        long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
+        double ram_gb = pages > 0 && psz > 0 ? (double)pages * psz / 1073741824.0 : 0;
+        bool a8 = strstr(g_vk.props.deviceName, "Adreno (TM) 8") && !strstr(g_vk.props.deviceName, "Turnip");
+        bool want = ha ? atoi(ha) != 0 : a8 && ram_gb >= 11.0;
+        if (!g_vk.host_import && g_vk.props.vendorID == 0x5143 && want) g_vk.host_import = g_vk.ahb_heap = true;
+        LOG("[vk] hardware-buffer guest heap: %s (%.1f GB RAM)\n", g_vk.ahb_heap ? "on" : "off", ram_gb);
+    }
+#endif
     // ... mapped there by the driver itself (its own DRM file, as every vkMapMemory), not through the dma-buf (issue #92)
     // (older Vulkan headers, e.g. a distro's, lack it: then the dma-buf mapping only)
 #ifdef VK_EXT_map_memory_placed
@@ -924,7 +944,7 @@ static void create_device(void) {
                                             .vulkanMemoryModelDeviceScope = have12.vulkanMemoryModelDeviceScope,
                                             .descriptorBindingPartiallyBound = have12.descriptorBindingPartiallyBound, .pNext = &f13};
     VkPhysicalDeviceVulkan11Features f11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-                                            .storageBuffer16BitAccess = VK_TRUE, .variablePointers = have11.variablePointers,
+                                            .storageBuffer16BitAccess = have11.storageBuffer16BitAccess, .variablePointers = have11.variablePointers,
                                             .variablePointersStorageBuffer = have11.variablePointersStorageBuffer, .pNext = &f12};
     VkPhysicalDeviceFaultFeaturesEXT ff = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT, .deviceFault = VK_TRUE,
                                            .pNext = &f11};
@@ -973,6 +993,8 @@ static void create_device(void) {
     b->dualSrcBlend = h->dualSrcBlend;
     b->fillModeNonSolid = h->fillModeNonSolid;
     b->samplerAnisotropy = h->samplerAnisotropy;
+    b->drawIndirectFirstInstance = h->drawIndirectFirstInstance;  // (exec.c: FAST Fusion's indirect scenery draws, read by the GPU)
+    g_vk.ind_first_inst = h->drawIndirectFirstInstance;
     b->textureCompressionBC = h->textureCompressionBC;
 #if PLAT_TOUCH
     b->textureCompressionASTC_LDR = h->textureCompressionASTC_LDR;  // (phones: the game's UI icons are ASTC, sampled natively)
@@ -1005,6 +1027,9 @@ static void create_device(void) {
                                   .queueCount = 1, .pQueuePriorities = &prio};
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f, .queueCreateInfoCount = 1,
                              .pQueueCreateInfos = &qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
+    LOG("[vk] device features: storage16=%u demote=%u terminate=%u maintenance4=%u border=%d divisor=%d\n",
+        have11.storageBuffer16BitAccess, have13.shaderDemoteToHelperInvocation, have13.shaderTerminateInvocation,
+        have13.maintenance4, g_vk.custom_border, g_vk.divisor);
     VK_CHECK(vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev));
 #ifdef __ANDROID__
     volkLoadDevice(g_vk.dev);
@@ -1571,6 +1596,14 @@ void vk_frame_end(const char *shot_path) {
 }
 
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+#ifdef __ANDROID__
+    // Android SDL opens relative paths as read-only APK assets.
+    char absolute[4096], root[4096];
+    if (path[0] != '/' && getcwd(root, sizeof root)) {
+        int n = snprintf(absolute, sizeof absolute, "%s/%s", root, path);
+        if (n > 0 && n < (int)sizeof absolute) path = absolute;
+    }
+#endif
     SDL_Surface *s = SDL_CreateSurfaceFrom((int)w, (int)h, SDL_PIXELFORMAT_ABGR8888, (void *)rgba, (int)w * 4);
     if (!s || !SDL_SavePNG(s, path)) LOG("[vk] saving %s failed: %s\n", path, SDL_GetError());
     else LOG("[vk] saved %s (%ux%u)\n", path, w, h);
@@ -1744,10 +1777,6 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     static double interval_ns;  // (smoothed: the game's frame interval)
     static double win_sum, win_max;  // (the raw intervals of the current 30-frame check)
     uint64_t now = plat_now_ns();
-    static double extra_phase;
-    extern bool game_is_fusion(void);
-    bool fusion = game_is_fusion();
-    if (ip_new_interval || ip_new_rate) extra_phase = 0;
     if (ip_new_interval) prev_ns = 0, interval_ns = 0, ip_new_interval = false;
     if (prev_ns && now > prev_ns) {
         double d = (double)(now - prev_ns);
@@ -1774,7 +1803,6 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     double hz = dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60;
     if (hz != hz_seen) {
         LOG("[interp] display %u: %.2f Hz (SDL)%s\n", (unsigned)did, hz, hz_env > 0 ? " - LARECOMP_INTERP_HZ overrides it" : "");
-        extra_phase = 0;
         hz_seen = hz, hz_cap = 0, settle = slow_checks = full_rate = 0, retry_after = 600;
     }
     if (hz_env > 0) hz = hz_env;
@@ -1806,11 +1834,7 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     // (counted for the game's own 60, not the measured interval: a game slowed to its 30 fps mode got more in-betweens,
     // which held it at 30)
     int mids = hz >= 100 ? (int)lround(hz / 60.0) - 1 : 0;
-    // Fusion advances its race at 60 fixed updates/sec. Ask for enough
-    // replays to fill a refresh interval, then distribute fractional rates
-    // over successive frames (90 Hz alternates one and two presentations).
-    if (fusion) mids = hz > 60.01 ? (int)ceil(hz / 60.0) - 1 : 0;
-    else if (mids > 3) mids = 3;
+    if (mids > 3) mids = 3;
     ip_rate = hz;
     if (mids < 1) { ip_not_made[IP_CAPPED] += hz_cap > 0; mids_last = 0; ip_hz = 0; return 0; }
     if (mids != mids_last) settle = slow_checks = 0;
@@ -1821,13 +1845,7 @@ static int ip_mids(TexBackend *b, uint64_t frame) {  // (the in-betweens shown)
     int allowed = interp_gpu_allowed(mids, interval_ns / 1e6);
     for (int m = allowed; m < mids; m++) interp_note_no_gpu();
     if (allowed < 1) { ip_not_made[IP_NO_GPU]++; ip_hz = 0; return 0; }
-    if (fusion) {
-        ip_hz = fmin(hz, 60.0 * (allowed + 1));
-        extra_phase += ip_hz / 60.0 - 1.0;
-        allowed = (int)floor(extra_phase + 1e-9);
-        extra_phase -= allowed;
-        if (!allowed) return 0;
-    } else ip_hz = hz * (allowed + 1) / (mids + 1);
+    ip_hz = hz * (allowed + 1) / (mids + 1);  // (presents spaced for the images made)
     if (!interp_replays_allowed(frame, total_frames, now)) { ip_not_made[IP_NOT_ALLOWED]++; return 0; }
     if (!interp_replay_lock()) { ip_not_made[IP_LOCKED]++; return 0; }
     int made = 0;
@@ -2079,6 +2097,12 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
     prev_present = now;
     pp_mark(PP_REST);  // (the fps line itself is not counted)
     if (now - last_fps_time >= fps_iv) {
+#ifdef __ANDROID__
+        extern bool fast_in_race(void), menu_input_captured(void);
+        extern int64_t vk_gpu_total_ns(void);
+        phone_measure(g_vk.sc_extent.width, g_vk.sc_extent.height, frames, now-last_fps_time,
+                      vk_gpu_total_ns(), fast_in_race() && !menu_input_captured() && max_gap < 0.5);
+#endif
         extern const char *game_level_name(void);
         if (last_fps_time > 0)
             LOG("[vk] t=%.1f frame %llu %.1f fps max %.0fms level %s (%s%s)\n", now, (unsigned long long)frame,
@@ -2112,23 +2136,130 @@ static void frame_limit(void) {
     // (FAST Fusion's Ultra Quality asks for 2: 30 fps, and its race steps 1/30 s a frame - at one vsync a frame the
     // race ran at twice the speed, measured 2026-12-09)
     int iv = g_present_interval < 1 ? 1 : g_present_interval > 4 ? 4 : g_present_interval;
+    static int lock = -1;  // LARECOMP_FRAME_LOCK=2: a frame every two vsyncs (30 fps) whatever the game asks (test)
+    if (lock < 0) lock = getenv("LARECOMP_FRAME_LOCK") ? atoi(getenv("LARECOMP_FRAME_LOCK")) : 0;
+    if (lock > iv) iv = lock;
     uint64_t t0 = plat_now_ns();
     // Pause on focus lost (the launcher's "pause in background"): the game thread stays here
     while (g_settings.pause_unfocused && !test_run && !ui_window_focused()) plat_sleep_until_ns(plat_now_ns() + 20000000ull);
     uint64_t now = plat_now_ns();
     if (now < next) { plat_sleep_until_ns(next); now = plat_now_ns(); }
     // (a late frame: the next is due a period from now, not in a burst to catch up; up to 2 ms late keeps the cadence)
-    extern bool game_is_fusion(void);
-    uint64_t step = period * (uint64_t)iv;
-    int cap = g_settings.fusion_fps_cap;
-    if (cap >= 30 && cap < 60 && game_is_fusion() && !g_settings.frame_interp) {
-        // Only throttle presentation. fusion_frame_draw runs the extra fixed
-        // updates needed during the longer interval, including at 40/45 Hz.
-        uint64_t limited = 1000000000ull / (uint64_t)cap;
-        if (limited > step) step = limited;
-    }
-    next = (now > next + 2000000ull ? now : next) + step;
+    next = (now > next + 2000000ull ? now : next) + period * (uint64_t)iv;
     g_blocked_ns += plat_now_ns() - t0;
+}
+
+// FAST Fusion's engine steps its world by 1 / its frame rate (the float at +0x38 of the system object whose pointer
+// is at main + 0x71beb8: CGameEngine::GetFrameRate, and GetForcedDeltaTime's 1 / it), 60 in every mode but Ultra
+// Quality's 30. LARECOMP_FUSION_RATE=<fps>: write that rate each frame; =auto: the measured rate; =log: only log the fields.
+// (test: the scripts' physics step and frame-rate calls, logged - their VM bindings, reached by the VM's indirect call)
+static void fz_step_sim(Cpu *c) {
+    static uint64_t last;
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0], pw = *(uint64_t *)(uintptr_t)sp, now = plat_now_ns();
+    if (now - last > 2000000000ull) {
+        last = now;
+        LOG("[fusion] StepSimulation(%.5f, %.5f, %d) world %llx: internal rate %.2f, steps %d, time step %.5f\n",
+            *(float *)(uintptr_t)(sp + 8), *(float *)(uintptr_t)(sp + 0xc), *(int *)(uintptr_t)(sp + 0x10), (unsigned long long)pw,
+            *(float *)(uintptr_t)(pw + 0x84), *(int *)(uintptr_t)(pw + 0x88), *(float *)(uintptr_t)(pw + 0x8c));
+    }
+    dispatch_lookup(GUEST_LO + 0x185f7c)(c);
+}
+static void fz_set_steps(Cpu *c) {
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0];
+    LOG("[fusion] SetSimulationSteps(%d)\n", *(int *)(uintptr_t)(sp + 8));
+    dispatch_lookup(GUEST_LO + 0x185494)(c);
+}
+static void fz_gfx_dt(Cpu *c) {
+    static uint64_t last;
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0], eng = *(uint64_t *)(uintptr_t)sp, now = plat_now_ns();
+    dispatch_lookup(GUEST_LO + 0x17a60c)(c);
+    if (now - last > 2000000000ull) {
+        last = now;
+        uint64_t tm = *(uint64_t *)(uintptr_t)(eng + 0x40208);
+        LOG("[fusion] GetGfxDeltaTime: engine %llx timer %llx: 0c %.5f 18 %.4f 1c %.4f 58 %.5f 60 %.4f 64 %d 68 %x 694 %.3f\n",
+            (unsigned long long)eng, (unsigned long long)tm, *(float *)(uintptr_t)(tm + 0xc), *(float *)(uintptr_t)(tm + 0x18),
+            *(float *)(uintptr_t)(tm + 0x1c), *(float *)(uintptr_t)(tm + 0x58), *(float *)(uintptr_t)(tm + 0x60),
+            *(int *)(uintptr_t)(tm + 0x64), *(int *)(uintptr_t)(tm + 0x68), *(float *)(uintptr_t)(tm + 0x694));
+    }
+}
+static int fz_trace;  // LARECOMP_FUSION_TRACE=1: every call logged
+static int fz_force_skip = -1;  // LARECOMP_FUSION_SKIP=<n>: what the scripts' SetFrameSkip asks becomes n (test)
+static void fz_set_skip(Cpu *c) {
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0];
+    int *v = (int *)(uintptr_t)(sp + 8);
+    // 30 fps (settings_fusion_30): the scripts' "no frame skip" becomes type 4, what Ultra Quality asks in a race -
+    // the engine's timer (main 0xfaad0) then flags every second update "not drawn": 60 updates, 30 frames a second
+    int was = *v;
+    if (fz_force_skip >= 0) *v = fz_force_skip;
+    else if (settings_fusion_30() && *v == 0) *v = 4;
+    if (fz_trace || was != *v) LOG("[fusion] SetFrameSkip(%d)%s\n", was, was != *v ? " -> 4: 30 fps" : "");
+    dispatch_lookup(GUEST_LO + 0x17a7d8)(c);
+}
+static int fz_force_iv;  // LARECOMP_FUSION_INTERVAL=<n>: what the scripts' SetPresentInterval asks becomes n (test)
+static void fz_set_interval(Cpu *c) {
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0];
+    int *iv = (int *)(uintptr_t)(sp + 8);
+    int was = *iv;  // (30 fps: a frame every two vsyncs, with the frame skip above)
+    if (fz_force_iv) *iv = fz_force_iv;
+    else if (settings_fusion_30() && *iv == 1) *iv = 2;
+    if (fz_trace || was != *iv) LOG("[fusion] SetPresentInterval(%d)%s\n", was, was != *iv ? " -> 2: 30 fps" : "");
+    dispatch_lookup(GUEST_LO + 0x17a71c)(c);
+}
+static void fz_set_rate(Cpu *c) {
+    uint64_t sp = *(uint64_t *)(uintptr_t)c->x[0];
+    LOG("[fusion] SetFrameRate(%d)\n", *(int *)(uintptr_t)(sp + 8));
+    dispatch_lookup(GUEST_LO + 0x17a76c)(c);
+}
+
+// FAST Fusion's scripts set the frame skip type and the present interval through their VM bindings (the VM calls them
+// indirectly, so an override reaches them). Called at startup, after dispatch_init: before the game has called - and
+// the dispatch cache has kept - any of them. LARECOMP_FUSION_SKIP / _INTERVAL=<n>: that value whatever is asked;
+// LARECOMP_FUSION_TRACE=1: the calls logged, with the physics step and the frame rate.
+void fusion_script_hooks(void) {
+    fz_trace = getenv("LARECOMP_FUSION_TRACE") != NULL;
+    if (getenv("LARECOMP_FUSION_INTERVAL")) fz_force_iv = atoi(getenv("LARECOMP_FUSION_INTERVAL"));
+    if (getenv("LARECOMP_FUSION_SKIP")) fz_force_skip = atoi(getenv("LARECOMP_FUSION_SKIP"));
+    hle_override(GUEST_LO + 0x17a7d8, fz_set_skip, "SetFrameSkip");
+    hle_override(GUEST_LO + 0x17a71c, fz_set_interval, "SetPresentInterval");
+    if (!fz_trace) return;
+    hle_override(GUEST_LO + 0x185f7c, fz_step_sim, "StepSimulation");
+    hle_override(GUEST_LO + 0x17a60c, fz_gfx_dt, "GetGfxDeltaTime");
+    hle_override(GUEST_LO + 0x185494, fz_set_steps, "SetSimulationSteps");
+    hle_override(GUEST_LO + 0x17a76c, fz_set_rate, "SetFrameRate");
+}
+
+static void fusion_rate_frame(void) {
+    extern bool game_is_fusion(void);
+    static int on = -1, autor; static float force; static uint64_t last;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_FUSION_RATE");
+        if (!e && (getenv("LARECOMP_FUSION_ASK") || getenv("LARECOMP_FUSION_INTERVAL"))) e = "log";
+        on = e && game_is_fusion(); force = e ? (float)atof(e) : 0; autor = e && !strcmp(e, "auto");
+    }
+    if (!on) return;
+    uint64_t g = *(uint64_t *)(uintptr_t)(GUEST_LO + 0x71beb8ull);
+    if (!g) return;
+    float *rate = (float *)(uintptr_t)(g + 0x38);
+    uint64_t now = plat_now_ns();
+    if (now - last > 2000000000ull) {
+        last = now;
+        LOG("[fusion] rate %.2f, asked %d, display max %d, interval %d\n", *rate, *(int *)(uintptr_t)(g + 0xf8),
+            *(int *)(uintptr_t)(g + 0xfc), *(int *)(uintptr_t)(g + 0xd8));
+    }
+    static int ask = -1;  // LARECOMP_FUSION_ASK=<fps>: the rate the game's scripts ask for (CGameEngine::SetFrameRate: +0xf8)
+    if (ask < 0) ask = getenv("LARECOMP_FUSION_ASK") ? atoi(getenv("LARECOMP_FUSION_ASK")) : 0;
+    if (ask >= 10) *(int *)(uintptr_t)(g + 0xf8) = ask;
+    if (force >= 10) { *rate = force; return; }
+    if (!autor) return;
+    // auto: the rate frames really come at (their average interval over about a quarter second), between the game's
+    // own two rates; within 3% of 60 it is 60 - a steady 60 steps exactly as the game does
+    static uint64_t prev; static double avg = 1.0 / 60;
+    double dt = prev ? (double)(now - prev) * 1e-9 : 1.0 / 60;
+    prev = now;
+    if (dt > 0.1) dt = 0.1;  // (a load, a pause: not a frame time)
+    avg += (dt - avg) * 0.12;
+    double r = 1.0 / avg;
+    *rate = r > 58.2 ? 60.0f : r < 30.0 ? 30.0f : (float)r;
 }
 
 // The game thread's side of a present: the frame counters and the per-frame hooks (input, pacing, test hooks).
@@ -2139,6 +2270,7 @@ static void present_hooks(void) {
     pace_frame();  // (pace.c: the game's 30 fps mode when frames don't fit 60)
     extern void input_frame(uint64_t frame);
     input_frame(total_frames);
+    fusion_rate_frame();
     static long slow_ms = -1;  // LARECOMP_SIM_SLOW_FRAME_MS=<ms>: sleep per presented frame (simulate a slow machine)
     if (slow_ms < 0) slow_ms = getenv("LARECOMP_SIM_SLOW_FRAME_MS") ? atol(getenv("LARECOMP_SIM_SLOW_FRAME_MS")) : 0;
     static long slow_until = -1;  // LARECOMP_SLOW_FRAME_UNTIL=<frame>: the stall ends there (frame pacing recovery tests)
@@ -2315,6 +2447,9 @@ void ui_window_init(void) {
     pick_device();
     create_device();
     create_swapchain();
+#ifdef __ANDROID__
+    if (getenv("LARECOMP_VK_MEMPROBE")) { extern void vk_android_mem_probe(void); vk_android_mem_probe(); }
+#endif
     vk_exec_init();
     vk_shaders_init();
 }
@@ -2353,7 +2488,34 @@ int ui_run(void) {
     for (;;) {
         if (rt_reboot_requested()) return rt_reboot_requested();  // (runtime/main.c tears the game down)
         SDL_Event e;
-        while (SDL_WaitEventTimeout(&e, 16)) {
+#ifdef __ANDROID__
+        // SDL's wait has no blocking form on Android: it polls the joysticks in a tight loop for the whole timeout
+        // (70% of a core, measured in a race). Polled here instead, 4 ms apart.
+#define UI_NEXT_EVENT(e) (SDL_PollEvent(e) || (SDL_Delay(4), false))
+#else
+#define UI_NEXT_EVENT(e) SDL_WaitEventTimeout(e, 16)
+#endif
+        while (UI_NEXT_EVENT(&e)) {
+            {   // LARECOMP_LOG_EVENTS=1 (debug): how many window events arrive, by type, every 5 s
+                static int on = -1;
+                static uint32_t n, types[8], counts[8];
+                static uint64_t t0;
+                if (on < 0) on = getenv("LARECOMP_LOG_EVENTS") != NULL;
+                if (on) {
+                    n++;
+                    int k = 0;
+                    while (k < 7 && types[k] && types[k] != e.type) k++;
+                    types[k] = e.type, counts[k]++;
+                    uint64_t t = SDL_GetTicks();
+                    if (t - t0 >= 5000) {
+                        LOG("[events] %u in %llu ms:", n, (unsigned long long)(t - t0));
+                        for (int i = 0; i < 8 && types[i]; i++) LOG(" %#x x%u", types[i], counts[i]);
+                        LOG("\n");
+                        n = 0, t0 = t;
+                        memset(types, 0, sizeof types), memset(counts, 0, sizeof counts);
+                    }
+                }
+            }
             input_rumble_poll();
             if (e.type == SDL_EVENT_QUIT) {
                 input_rumble_stop();

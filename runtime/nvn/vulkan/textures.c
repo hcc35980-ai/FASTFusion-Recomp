@@ -19,6 +19,10 @@ extern bool game_is_las(void);  // (runtime/game_addresses.c)
 #include "../renderer.h"
 #include "../texpatch.h"
 #include "../output_scale.h"
+#include "../../settings.h"
+#ifndef _WIN32
+static char __ImageBase;  // (LARECOMP's view trace prints return addresses from it; only Windows' linker has the real one)
+#endif
 
 // ================================================================== formats
 typedef struct { VkFormat vf; uint8_t expand_rgb, alpha_one; } VkFmt;
@@ -39,14 +43,9 @@ static VkFormat depth24_stencil8(void) {
         // in its place, soft and shimmering; LARECOMP_VK_D24=1 keeps D24S8 anyway)
         extern bool vk_fsr_available(void);
         bool fsr = !e && vk_fsr_available();
-        // FAST Fusion: always D32S8 - with D24S8 and FSR off (NVIDIA RTX 5080) every ship blew up at the start of the
-        // tracks with terrain (Tempesta, the snow track); D32S8, as on AMD, races them fine. LARECOMP_VK_D24=1: D24S8.
-        extern bool game_is_fusion(void);
-        bool fusion = !e && game_is_fusion();
-        bool ok = (p.optimalTilingFeatures & want) == want && !(e && !atoi(e)) && !fsr && !fusion;
+        bool ok = (p.optimalTilingFeatures & want) == want && !(e && !atoi(e)) && !fsr;
         f = ok ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
-        LOG("[vk] depth24 stencil8: %s%s%s\n", ok ? "D24_UNORM_S8_UINT" : "D32_SFLOAT_S8_UINT", fsr ? " (FSR is here)" : "",
-            fusion ? " (FAST Fusion)" : "");
+        LOG("[vk] depth24 stencil8: %s%s\n", ok ? "D24_UNORM_S8_UINT" : "D32_SFLOAT_S8_UINT", fsr ? " (FSR is here)" : "");
     }
     return f;
 }
@@ -262,13 +261,18 @@ static float tex_cap(const NvnTexture *t, const TexBackend *b) {
     extern double output_scale_fusion_k(void);
     float fk = (float)output_scale_fusion_k();
     float cw = fminf(1920.0f * g_al_x / fk, 3840.0f), ch = fminf(1080.0f * g_al_y / fk, 2160.0f);
-    // The window's textures are 3840x2160 with the game's 1920x1080 picture in a corner (nvnWindowSetCrop): held to the
-    // size by the whole texture, the shown corner got half of it - a 3440x1440 screen drew it at 1720x720, upscaled 2x
-    // by the window step. The corner is what must fit.
-    extern bool nvn_is_window_texture(const NvnTexture *t);
-    bool win = nvn_is_window_texture(t);
-    float uw = win ? fminf((float)t->width, 1920.0f) : (float)t->width, uh = win ? fminf((float)t->height, 1080.0f) : (float)t->height;
-    float k = fminf(cw / (uw * g_al_x), ch / (uh * g_al_y));
+#ifdef __ANDROID__
+    // Only the upper-left quarter of the Fusion window is displayed. Cap
+    // its visible region at the requested resolution, not the whole surface.
+    if (t->cropped_window && g_settings.res_mode == RES_MATCH && g_settings.fusion_mode == 1 &&
+        t->width*g_al_x <= g_vk.props.limits.maxImageDimension2D &&
+        t->height*g_al_y <= g_vk.props.limits.maxImageDimension2D) return 1;
+    if (t->cropped_window) {
+        cw = fminf(2 * cw, 3840.0f);
+        ch = fminf(2 * ch, 2160.0f);
+    }
+#endif
+    float k = fminf(cw / ((float)t->width * g_al_x), ch / ((float)t->height * g_al_y));
     return k < 1 ? k : 1;
 }
 // Wide window (FAST Fusion): a draw into a screen-shaped target that is wider than 16:9 gets its clip x squeezed
@@ -601,21 +605,13 @@ static void create_image(NvnTexture *t, TexBackend *b) {
     }
 }
 
-// Offsets for the optional view trace use the module's PE or ELF base.
-#ifdef _WIN32
-extern char __ImageBase;
-#define TRACE_BASE (&__ImageBase)
-#else
-extern char __ehdr_start;
-#define TRACE_BASE (&__ehdr_start)
-#endif
 static int view_trace(void) { static int on = -1; if (on < 0) on = getenv("LARECOMP_VK_VIEW_TRACE") != NULL; return on; }
 __attribute__((noinline)) static void defer(Dead d) {
     if (ndead == cap_dead) { cap_dead = cap_dead ? cap_dead * 2 : 256; dead = realloc(dead, cap_dead * sizeof *dead); }
     d.seq = vk_pending_seq();
     if (d.view && view_trace())
-        { LOG("[vtrace] defer view %p seq %llu from +%llx\n", (void *)d.view, (unsigned long long)d.seq,
-              (unsigned long long)((char *)__builtin_return_address(0) - TRACE_BASE)); }
+        { extern char __ImageBase; LOG("[vtrace] defer view %p seq %llu from +%llx\n", (void *)d.view, (unsigned long long)d.seq,
+              (unsigned long long)((char *)__builtin_return_address(0) - &__ImageBase)); }
     dead[ndead++] = d;
 }
 
@@ -1069,8 +1065,8 @@ __attribute__((noinline)) VkImageView vk_image_view(TexBackend *b, VkImageViewTy
         if (nfail++ < 20) LOG("[vk] view failed: type %d fmt %d (image fmt %d) levels %u+%u layers %u+%u\n", type, fmt, b->format, lv0, nlv, ly0, nly);
         return VK_NULL_HANDLE;
     }
-    if (view_trace()) { LOG("[vtrace] create view %p tex %p %ux%u type %d fmt %d lv %u+%u ly %u+%u seq %llu from +%llx\n", (void *)v, (void *)b, b->width, b->height, type, fmt, lv0, nlv, ly0, nly,
-        (unsigned long long)vk_pending_seq(), (unsigned long long)((char *)__builtin_return_address(0) - TRACE_BASE)); }
+    if (view_trace()) { extern char __ImageBase; LOG("[vtrace] create view %p tex %p %ux%u type %d fmt %d lv %u+%u ly %u+%u seq %llu from +%llx\n", (void *)v, (void *)b, b->width, b->height, type, fmt, lv0, nlv, ly0, nly,
+        (unsigned long long)vk_pending_seq(), (unsigned long long)((char *)__builtin_return_address(0) - &__ImageBase)); }
     ViewEnt *e = &view_tab[slot];
     if (e->b) { defer((Dead){.view = e->view}); vk_view_gen++; }  // evict (16 probes taken)
     *e = (ViewEnt){b, k1, k2, v};

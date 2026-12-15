@@ -855,23 +855,11 @@ NVN(nvnWindowBuilderGetTexture) {
 NVN(nvnWindowBuilderGetPresentInterval) { RET(G(uint32_t, A(0), 0x20)); }
 NVN(nvnWindowBuilderGetNumActiveTextures) { RET(G(uint32_t, A(0), 0x24)); }
 
-// The window's textures (vulkan/textures.c tex_cap: their shown part is the crop, not the whole texture)
-// (by their storage too: another texture object on the same memory - an alias - is the same picture)
-static const NvnTexture *g_nvn_window_tex[16];
-static int g_nvn_window_ntex;
-bool nvn_is_window_texture(const NvnTexture *t) {
-    for (int i = 0; i < g_nvn_window_ntex; i++) {
-        const NvnTexture *w = g_nvn_window_tex[i];
-        if (w == t || (w && t && w->addr && w->addr == t->addr && w->width == t->width && w->height == t->height)) return true;
-    }
-    return false;
-}
 NVN(nvnWindowInitialize) {
     NvnWindow *w = calloc(1, sizeof *w);
     w->num = (int)G(uint32_t, A(1), 0x10);
     if (w->num > 8) w->num = 8;
     memcpy(w->textures, (void *)(uintptr_t)G(uint64_t, A(1), 0x18), w->num * 8);
-    for (int i = 0; i < w->num && g_nvn_window_ntex < 16; i++) g_nvn_window_tex[g_nvn_window_ntex++] = HOST(NvnTexture, w->textures[i]);
     w->interval = (int)G(uint32_t, A(1), 0x20);
     g_present_interval = w->interval;
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
@@ -890,11 +878,21 @@ NVN(nvnWindowGetPresentInterval) { RET(WIN->interval); }
 NVN(nvnWindowSetPresentInterval) {  // (the game's 60 / 30 fps mode: 1 / 2; LARECOMP_LOG_INTERVAL=1 logs each change)
     static int log = -1;
     if (log < 0) log = getenv("LARECOMP_LOG_INTERVAL") != NULL;
-    if (log && WIN->interval != (int)A(1)) LOG("[nvn] present interval %d -> %d\n", WIN->interval, (int)A(1));
+    static uint64_t log_lr;
+    if (log && (WIN->interval != (int)A(1) || log_lr != c->x[30]))
+        LOG("[nvn] present interval %d -> %d (lr %llx)\n", WIN->interval, (int)A(1), (unsigned long long)(log_lr = c->x[30]));
     WIN->interval = (int)A(1);
     g_present_interval = WIN->interval;
 }
-NVN(nvnWindowSetCrop) { int *cr = WIN->crop; cr[0] = (int)A(1); cr[1] = (int)A(2); cr[2] = (int)A(3); cr[3] = (int)A(4); }
+NVN(nvnWindowSetCrop) { int *cr = WIN->crop; cr[0] = (int)A(1); cr[1] = (int)A(2); cr[2] = (int)A(3); cr[3] = (int)A(4);
+#ifdef __ANDROID__
+    for (int i = 0; i < WIN->num; ++i) {
+        NvnTexture *t = HOST(NvnTexture, WIN->textures[i]);
+        if (t) t->cropped_window = cr[0] == 0 && cr[1] == 0 && cr[2] == 1920 && cr[3] == 1080 &&
+                                   t->width == 3840 && t->height == 2160;
+    }
+#endif
+}
 NVN(nvnWindowGetCrop) { memcpy(AP(1), WIN->crop, 16); }
 NVN(nvnWindowAcquireTexture) {
     NvnWindow *w = WIN;
