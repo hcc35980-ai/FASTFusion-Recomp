@@ -12,7 +12,7 @@
 
 | 4K output and ultrawide support | 120 FPS with Display refresh |
 |:---:|:---:|
-| <img src="docs/fusion/images/v020-4k.jpg" alt="3840 × 2160 race with the performance overlay in the upper right" width="1600"> | ![In-game Display menu with Frame rate set to Display refresh](docs/fusion/images/v020-overlay.png) |
+| ![3840 × 2160 race with the performance overlay in the upper right](docs/fusion/images/v020-4k.jpg) | ![In-game Display menu with Frame rate set to Display refresh](docs/fusion/images/v020-overlay.png) |
 | This capture is **3840 × 2160**. The **3440 × 1440** view above shows how **Fill screen** widens the track view while keeping the HUD centered. | Press **F1** or **Esc** in a race and select **Display → Frame rate → Display refresh**. The ultrawide test reached 120 FPS with generated frames. Race timing targets 60 updates per second. |
 
 | AMD FSR 4 and FSR 3.1 | Auto accelerate and custom controls |
@@ -22,12 +22,12 @@
 
 | Shader cache and preloading | Native Linux and Steam Deck preview |
 |:---:|:---:|
-| ![General settings with Preload shaders and cache controls](docs/fusion/images/v020-general.png) | <img src="docs/fusion/images/v020-linux.png" alt="FAST Fusion launcher at 1280 × 800 showing Play, Settings and Quit" width="1440"> |
+| ![General settings with Preload shaders and cache controls](docs/fusion/images/v020-general.png) | ![FAST Fusion launcher at 1280 × 800 showing Play, Settings and Quit](docs/fusion/images/v020-linux.png) |
 | **Preload shaders** moves work to startup to reduce hitches during a race. The Vulkan renderer also reuses shader IDs to save CPU time. | The **AppImage** opens this launcher first. Choose your game folder, review settings and press **Play**. New Steam Deck profiles default to Performance. |
 
 | Original gameplay · All 15 tracks tested | Unlock every track and add coins anytime |
 |:---:|:---:|
-| <img src="docs/fusion/images/track-select.jpg" alt="All 15 courses on the Time Attack selection screen" width="1600"> | ![Game tab with Unlock all and Add 1 million under Quick Settings](docs/fusion/images/v020-progress.png) |
+| ![All 15 courses on the Time Attack selection screen](docs/fusion/images/track-select.jpg) | ![Game tab with Unlock all and Add 1 million under Quick Settings](docs/fusion/images/v020-progress.png) |
 | The test driver finished **all 15 Time Attack tracks** on Windows. **Ultrawide support** widens the view and keeps the original HUD centered, as shown at 3440 × 1440 above. | In **Settings → Game**, select **Unlock all** for every track, cup, league and ship. Press **Add 1 million** as often as you like, up to **2 billion coins**. |
 
 ## Notice
@@ -205,11 +205,11 @@ machine. More detail is in [docs/BUILD-windows.md](docs/BUILD-windows.md) and in
 
 | Vehicle selection | Race start |
 |:---:|:---:|
-| ![Machine select](docs/fusion/images/machines.jpg) | <img src="docs/fusion/images/v020-countdown.jpg" alt="The complete countdown ring above the starting grid" width="1920"> |
+| ![Machine select](docs/fusion/images/machines.jpg) | ![The complete countdown ring above the starting grid](docs/fusion/images/v020-countdown.jpg) |
 
 | Snow-covered terrain | AppImage first launch |
 |:---:|:---:|
-| <img src="docs/fusion/images/v020-alpine.jpg" alt="Restored trackside slopes under the trees on Alpine Trust" width="1138"> | ![FAST Fusion asks for an extracted folder on Linux](docs/fusion/images/v020-setup.png) |
+| ![Restored trackside slopes under the trees on Alpine Trust](docs/fusion/images/v020-alpine.jpg) | ![FAST Fusion asks for an extracted folder on Linux](docs/fusion/images/v020-setup.png) |
 
 ### Earlier Windows launcher
 
