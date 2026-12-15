@@ -575,7 +575,9 @@ void rows_game_files(SDL_Window *win, float cw) {
         } else if (!gamebuild_available()) info_row("Game code", "Builder missing from this copy", bad);
     }
     if (imp == IMP_RUNNING) return;
+#ifdef _WIN32
     if (button_row("Game file  (.nup)", "Pick your own FAST Fusion dump: a decrypted .nup file. It is unpacked into the data folder (about 4 GB).", "Select game file")) pick_game_file(win);
+#endif
     if (button_row("Extracted folder", "Pick a folder that already holds the extracted game (exefs and romfs).", "Select folder")) pick_game_folder(win);
 }
 
@@ -622,6 +624,7 @@ void setup_popup(SDL_Window *win, bool ready) {
     };
     // step 1
     bool s1 = !have && imp != IMP_RUNNING;
+#ifdef _WIN32
     head(1, "Select your game file", have || imp == IMP_RUNNING ? "Selected" : "Waiting for you", have || imp == IMP_RUNNING ? good : busy, s1);
     text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Your own FAST Fusion dump with its 1.4 update:  a decrypted  .nup  file, or a folder that is already extracted.");
     y += 34 * S;
@@ -630,6 +633,14 @@ void setup_popup(SDL_Window *win, bool ready) {
     if (flat_button("Select folder", ImVec2(x + 410 * S, y + 2 * S), ImVec2(220 * S, 50 * S))) pick_game_folder(win);
     bool need_keys = imp == IMP_FAILED && import_msg().find("keys") != std::string::npos;
     if (need_keys && flat_button("Select prod.keys", ImVec2(x + 646 * S, y + 2 * S), ImVec2(250 * S, 50 * S))) pick_keys(win);
+#else
+    head(1, "Select your game folder", have ? "Selected" : "Waiting for you", have ? good : busy, s1);
+    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Select the FAST Fusion 1.4 folder containing both exefs and romfs.");
+    y += 34 * S;
+    if (working) ImGui::BeginDisabled();
+    if (pink_button("gf", have ? "CHANGE FOLDER" : "SELECT FOLDER", F_body, ImVec2(x + 64 * S, y), ImVec2(330 * S, 54 * S))) pick_game_folder(win);
+    bool need_keys = false;
+#endif
     if (working) ImGui::EndDisabled();
     y += 66 * S;
     std::string note = imp == IMP_FAILED ? import_msg() : g_game_state == G_BAD || g_game_state == G_WRONG ? g_game_msg : "";
@@ -646,7 +657,7 @@ void setup_popup(SDL_Window *win, bool ready) {
     if (working) snprintf(st, sizeof st, "%d%%", pct);
     else if (failed) snprintf(st, sizeof st, "Failed");
     head(2, "Prepare the game for this PC", st, failed ? bad : working ? busy : C_DIM, s2);
-    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Unpacks your file and builds the game's program on this PC. A few minutes, only once.");
+    text(F_small, C_DIM, ImVec2(x + 64 * S, y), "Builds the game program on this PC. This can take several minutes.");
     y += 40 * S;
     float bx = x + 64 * S, bw = W - 64 * S;
     dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw, y + 16 * S), IM_COL32(255, 255, 255, 30));
