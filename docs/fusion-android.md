@@ -1,6 +1,6 @@
 # FAST Fusion Recomp for Android · Preview 1
 
-![Super Hero Mode on Snapdragon 8 Elite](fusion/android/hero.jpg)
+![Port Genkai on Snapdragon 8 Elite](fusion/android/port-genkai.jpg)
 
 Race with touch controls, gyro steering or a controller. This experimental ARM64 release needs Android 11 or newer, Vulkan 1.3 and a mid- to high-end phone. Tested on Snapdragon 8 Elite.
 

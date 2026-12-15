@@ -12,9 +12,9 @@
 
 Slide up to lock Gas, lean at the edge of the steering buttons or steer with gyro. Try **Game → Unlimited Boost** for practice without saving results.
 
-| Super Hero Mode on Snapdragon 8 Elite | Mobile graphics presets |
+| Port Genkai on Snapdragon 8 Elite | Mobile graphics presets |
 |:---:|:---:|
-| ![Touch controls](docs/fusion/android/hero.jpg) | ![Quality preset](docs/fusion/android/settings.jpg) |
+| ![Touch controls](docs/fusion/android/port-genkai.jpg) | ![Quality preset](docs/fusion/android/settings.jpg) |
 
 Build a pack on Windows from your own FAST Fusion 1.4 files, then import it on your phone. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
