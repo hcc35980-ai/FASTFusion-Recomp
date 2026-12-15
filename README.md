@@ -18,7 +18,7 @@ Slide up to lock Gas, lean at the edge of the steering buttons or steer with gyr
 
 Build a pack on Windows from your own FAST Fusion 1.4 files, then import it on your phone. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
-[**Install the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-v0.2.1-Android-arm64.apk) · [**Get the Windows pack builder**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-Android-Pack-Builder.zip) · [Setup and eight-track gallery](docs/fusion-android.md)
+[**Install the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-v0.2.1-Android-arm64.apk) · [**Get the Windows pack builder**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v0.2.1-android-preview.1/FASTFusion-Android-Pack-Builder.zip) · [Android setup and gameplay gallery](docs/fusion-android.md)
 
 ## PC features
 

@@ -31,7 +31,9 @@ Get the Android APK and the Windows pack builder ZIP from the same Android previ
 
 Both downloads require your own FAST Fusion 1.4 files. Keep your game pack private.
 
-## Eight tracks on Android
+## Android gameplay gallery
+
+We tested **all 15 tracks** in Time Attack on Android. Here are a few highlights.
 
 | Port Genkai - Boost | Chuoku Circuit - Standard |
 |:---:|:---:|
