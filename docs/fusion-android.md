@@ -70,6 +70,8 @@ Automated Time Attack runs reached the end of lap three on all 15 tracks across 
 Choose **Controls → Race layout** in the launcher or **Touch controls → Race layout** in game. Both layouts support gyro steering. Tap the arrow and pencil during a race to customize positions and sizes. Slide up from Gas to lock acceleration. Jump and Switch give a short vibration when enabled.
 
 - Tap Start on the title screen. Use the D-pad, OK and Back to navigate. Tap Skip during a track flyover.
+The larger Boost button sits under your right thumb. Gas is just above and to the right. Slide up from Gas to lock acceleration, then tap Gas to release it.
+
 - **Buttons** is the default. Slide to the outer edge to lean. Switch sits above Jump.
 - **Touch zones** divides the lower left into two steering regions. Hold one side for two seconds to lean. Crossing the divider restarts the timer. Jump sits above Switch.
 - **Gas** stays above Boost. Start on Gas and swipe up to lock. Tap Gas again to release. The strip above Gas only responds to a swipe starting on Gas.
