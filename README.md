@@ -2,15 +2,32 @@
 
 <p align="center"><a href="https://recomplauncher.com/game/fastfusion-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
-<p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows, Android and Linux (Experimental).</p>
+<p align="center">Run your own copy of FAST Fusion 1.4 natively on Windows, Android and Linux-Experimental.</p>
 
 ![Ultrawide race at 3440 × 1440 with the 120 FPS counter, centered HUD and AUTO indicator](docs/fusion/images/v020-ultrawide.jpg)
 
 <p align="center"><b>4K output · 120 FPS with frame generation · 21:9 and 32:9 · AMD FSR 4 · Auto accelerate</b></p>
 
-<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip"><b>Windows x64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk"><b>Android ARM64</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage"><b>Linux (Experimental)</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.2">Release notes</a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a></p>
+<p align="center"><a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.1.0-Windows-x64.zip"><b>Windows x64 · 1.1.0</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.0.0-Android-arm64.apk"><b>Android ARM64 · 1.0.0</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.1.0-Linux-Experimental-x86_64.AppImage"><b>Linux-Experimental AppImage</b></a> · <a href="https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.1.0">Release notes</a> · <a href="https://recomplauncher.com/game/fastfusion-recomp">RecompLauncher</a></p>
+
+## What’s new in 1.1.0
+
+**Windows and Linux** now match the render target to the game window by default. On a 1280 × 800 handheld, **75%** renders at 960 × 600. At 4K, **Two thirds** renders at 2560 × 1440. The launcher previews the size before you play. FSR 1 skips the unused area around the game image.
+
+| Linux · Choose how frames reach the display | Windows · Check the result during a race |
+|:---:|:---:|
+| [![Linux launcher showing Match window, GPU preference and Vulkan presentation](docs/fusion/images/v110-linux-display.png)](docs/fusion-linux.md) | [![Detailed overlay showing a 960 × 600 input and a 1280 × 800 window in a Windows test](docs/fusion/images/v110-overlay.png)](docs/fusion/images/v110-overlay.png) |
+| Start with **Presentation → Auto**. Try **FIFO** for VSync or **Mailbox** for the newest complete frame. New **36** and **48 FPS** caps are available on both platforms. | Press **F10** to cycle Off, Frame rate and Detailed. Compare the scaling input with the window size and check the 95th percentile frame time for stutters. This capture is from an uncapped Windows test. |
+
+- **Hybrid laptops** can prefer integrated graphics or follow the Vulkan driver’s device order. Auto favors a dedicated GPU. Reopen the app after changing GPU preference.
+- **Road detail** can be easier to see at a distance with **Display → Anisotropic filtering**. Try 4× or 8× and start the game again.
+- **Stick drift** can be corrected under **Controls → Left stick dead zone**. Start at 5% or leave it Off if Steam Input already handles it.
+
+[Windows setup](#quick-start-on-windows) · [Linux and Steam Deck setup](docs/fusion-linux.md) · [Android setup](docs/fusion-android.md) · [Testing and release notes](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.1.0)
 
 ## Android
+
+**Android stays on 1.0.0.** If your game pack already works, keep it. This update changes the desktop apps.
 
 Slide up from Gas to lock acceleration. Choose Buttons for edge lean or Touch zones for a two-second hold to lean. Add gyro steering to either layout. Try **Game → Unlimited Boost** for practice without saving results.
 
@@ -26,9 +43,9 @@ Captured on a Snapdragon 8 Elite phone. The on-screen buttons stay visible while
 
 [Mobile graphics presets](docs/fusion/android/settings.jpg) · [Quality mode with performance overlay](docs/fusion/android/quality.jpg)
 
-Once the Windows launcher shows **Game files ready**, select **Build for Android → Build game pack** on the Play screen. On Windows 1.0.1, use **Settings → Game → Build for Android**. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
+Once the Windows launcher shows **Game files ready**, select **Build for Android → Build game pack** on the Play screen. Copy the pack to your phone and import it. Requires ARM64 Android 11+, Vulkan 1.3 and a mid- to high-end device. The tested Adreno 619 phone is unsupported.
 
-[**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
+[**Get the Android APK**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.0.0-Android-arm64.apk) · [**Windows launcher**](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.1.0-Windows-x64.zip) · [Setup and gameplay gallery](docs/fusion-android.md)
 
 ## PC features
 
@@ -49,7 +66,7 @@ Once the Windows launcher shows **Game files ready**, select **Build for Android
 
 | AMD FSR 4 and FSR 3.1 | Auto accelerate and custom controls |
 |:---:|:---:|
-| ![Windows Display settings with Get FSR 4, internal resolution and effects](docs/fusion/images/v020-display.png) | ![Controller diagram, Auto accelerate and keyboard bindings](docs/fusion/images/v020-controls.png) |
+| ![Windows Display settings with Get FSR 4, internal resolution and effects](docs/fusion/images/v110-windows-display.png) | ![Controller diagram, 5% left stick dead zone and keyboard bindings](docs/fusion/images/v110-controls.png) |
 | On Windows, **Get FSR 4** downloads verified AMD files after you accept the licence. Use FSR 4 on Radeon RX 9000 cards or FSR 3.1 on other supported GPUs. | In **Controls**, choose **Semi** and hold **K** or **A** for three seconds, or choose **Full** for automatic throttle. You steer. Remap buttons and adjust rumble here too. |
 
 | Shader cache and preloading | Linux and Steam Deck (Experimental) |
@@ -60,7 +77,7 @@ Once the Windows launcher shows **Game files ready**, select **Build for Android
 | Original gameplay · All 15 tracks tested | Unlock every track and add coins anytime |
 |:---:|:---:|
 | ![All 15 courses on the Time Attack selection screen](docs/fusion/images/track-select.jpg) | ![Game tab with Unlock all and Add 1 million under Quick Settings](docs/fusion/images/v020-progress.png) |
-| The test driver finished **all 15 Time Attack tracks** on Windows. **Ultrawide support** widens the view and keeps the original HUD centered, as shown at 3440 × 1440 above. | In **Settings → Game**, select **Unlock all** for every track, cup, league and ship. Press **Add 1 million** as often as you like, up to **2 billion coins**. |
+| Earlier Windows tests completed **all 15 Time Attack tracks** with the computer driver. **Ultrawide support** widens the view and keeps the original HUD centered, as shown at 3440 × 1440 above. | In **Settings → Game**, select **Unlock all** for every track, cup, league and ship. Press **Add 1 million** as often as you like, up to **2 billion coins**. |
 
 ## Notice
 
@@ -70,36 +87,26 @@ Once the Windows launcher shows **Game files ready**, select **Build for Android
 > [!NOTE]
 > This fork builds on [LAS Recomp](https://github.com/peiikai/LASRecomp) by Peiikai. Both projects rely extensively on AI-assisted development and human testing.
 
-## [Windows 1.0.2 · Build for Android from the Play screen](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.2)
+## Updating to 1.1.0
 
-Choose **Build for Android** on the Play screen, then **Build game pack**. When the pack is ready, select **Open folder**. If the launcher cannot replace an existing pack, it keeps your previous copy.
+**Windows** — Use **Update** in the standalone launcher. If an older updater stalls, close FAST Fusion, extract the [Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.1.0-Windows-x64.zip) and copy the contents of **FASTFusion** over your installation. Keep the existing data folders. If you installed through RecompLauncher, update there.
 
-If an older standalone launcher stalls at 0%, close it and [download the Windows ZIP](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.2-Windows-x64.zip). Open the extracted **FASTFusion** folder and copy its contents into the folder containing **FAST Fusion.exe**. Replace matching files and keep the existing folders, saves and settings. RecompLauncher users can update through RecompLauncher.
+**Linux-Experimental** — Replace the AppImage, allow it to run and update any Steam shortcut that points to the old file. [Setup and data locations](docs/fusion-linux.md)
 
-Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from 1.0.0 still work.
+**Android** — The signed APK is unchanged. For a new installation, use **Build for Android** on the Windows Play screen. [Phone setup guide](docs/fusion-android.md)
 
-## [What's new in 1.0.0](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/tag/v1.0.0)
+### Testing and known issues
 
-- **Android** adds touch racing, gyro steering and automatic controller detection. The Windows launcher builds the phone pack directly.
-- **Unlimited Boost** is under **Game → Quick settings** on all three platforms. Switch it on before launching a practice session. Results and progress are discarded. In-game changes require a restart.
-- **Windows** includes high-refresh output, the restored Alpine Trust slopes, reduced shadow artifacts on Guriin Paaku and the full countdown ring.
-- **Linux (Experimental)** opens the launcher from a single [AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage). See the [Linux and Steam Deck guide](docs/fusion-linux.md).
-
-**Test results.** Windows testing used a Radeon RX 9070 XT. Tempesta reached the Championship standings with opponents. The 120 FPS sample used a 120 Hz target at 3440 × 1440. Frame rates varied at 4K. The Linux preview ran under Debian in WSL2 with software Vulkan. Physical Steam Deck performance and 32:9 output still need testing.
+The Windows build launched on a Radeon RX 9070 XT and integrated Radeon graphics. The desktop race tests used the RX 9070 XT. Linux checks used software Vulkan under WSL2. Native Linux performance, physical Steam Deck behavior and 32:9 output still need testing.
 
 > [!WARNING]
-> **Known issues** include [Tempesta collisions on NVIDIA](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17), [an intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23), [SDR brightness](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [setup under Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16). Some effects can be missing during the transition to the standings. [Report a problem](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues) with your GPU, driver, mode and a log from the affected run. Remove personal paths before posting.
-
-## Desktop testing branch
-
-The [Linux and Windows test branch](https://github.com/hcc35980-ai/FASTFusion-Recomp/tree/qa/linux-presentation) uses **Match window** by default, including 1280 x 800 on handhelds. It adds **85%** and **Two thirds** rendering, **36** and **48 FPS** caps, and a more efficient FSR 1 pass for cropped images. Under **Display → Performance overlay → Detailed**, compare the scaling input with the window size and check the 95th percentile frame time. Linux also shows the active [Vulkan presentation mode](docs/fusion-linux.md#troubleshooting-uneven-frames). These changes are pending release.
-
-On that branch, press **F10** during a race to cycle the performance overlay. **Display** also offers GPU preference and anisotropic filtering for road textures. For stick drift, try **Controls > Left stick dead zone > 5%**. See [handheld and hybrid GPU settings](docs/fusion-linux.md#handheld-and-hybrid-gpu-settings).
+> **Known issues** include [Tempesta collisions on NVIDIA](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17), [an intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23), [SDR brightness](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11), [title screen rendering](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/34) and [setup under Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16). Some effects can be missing during the transition to the standings. [Report a problem](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues) with your GPU, driver, mode and a log from the affected run. Remove personal paths before posting.
 
 ## More PC options
 
+- **Unlimited Boost** is available under **Game → Quick settings** on all three platforms. Switch it on before practice. Results and progress are discarded during that session.
 - **Display** offers Quality, Pure and Performance presets, internal resolution, SMAA and a performance overlay. Choose **Fill screen** or keep **Original 16:9** with side bars on a wider display.
-- **Frame rate** defaults to 60 FPS. Choose 30, 40, 45 or 50 FPS to reduce load. Display refresh can introduce artifacts and requires GPU headroom. Switch back to 60 FPS if motion looks wrong.
+- **Frame rate** defaults to 60 FPS. Choose 30, 36, 40, 45, 48 or 50 FPS to reduce load. Display refresh can introduce artifacts and requires GPU headroom. Switch back to 60 FPS if motion looks wrong.
 - **Colour and effects** include Default, Vivid, Racing, Realistic and Cinematic profiles, brightness, gamma and saturation. Toggle motion blur, vignette and chromatic aberration separately.
 - **In-game settings** open with **F1**, **Esc**, **View + Menu** or **Minus + Plus**. The launcher and overlay share the same setting names. Graphics mode changes apply the next time you select **Play**.
 - **Controllers** include Xbox, PlayStation and Switch pads with two-motor rumble. Keyboard and controller bindings are configurable.
@@ -108,7 +115,7 @@ On that branch, press **F10** during a race to cycle the performance overlay. **
 
 ## Quick start on Windows
 
-Using Linux? [Download the experimental AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.0.2/FASTFusion-v1.0.0-Linux-Experimental-x86_64.AppImage) and follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
+Using Linux? [Download the experimental AppImage](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/download/v1.1.0/FASTFusion-v1.1.0-Linux-Experimental-x86_64.AppImage) and follow the [Linux and Steam Deck guide](docs/fusion-linux.md).
 
 1. **Download** `FASTFusion-v<version>-Windows-x64.zip` from the
    [Releases page](https://github.com/hcc35980-ai/FASTFusion-Recomp/releases/latest) and unpack it anywhere.
@@ -153,8 +160,10 @@ cannot help you get the game any other way.
 | Change view | D-pad up | Up arrow |
 | Pause | Plus | Enter |
 | In-game menu | View + Menu or Minus + Plus | F1 or Esc |
+| Cycle performance overlay | Map F10 in Steam Input | F10 |
+| Toggle fullscreen | — | F11 |
 
-Every key and button can be changed under SETTINGS > CONTROLS.
+Check **Settings → Controls** for your controller’s button labels and custom bindings. A game action bound to F10 takes priority over the overlay.
 
 ## What works
 
@@ -182,7 +191,7 @@ Only the game with its 1.4 update is supported (main program build ID `E76E60EF.
 ## RecompLauncher
 
 The Windows release carries a `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com/game/fastfusion-recomp) can install the game,
-ask for your `.nup`, run the one-time setup and show frame rate, graphics, effects, auto accelerate and other settings. Under RecompLauncher all data goes to its
+ask for your `.nup`, run the one-time setup and show GPU preference, resolution, filtering, frame rate and stick dead zone. Under RecompLauncher all data goes to its
 `recompdata` folder.
 
 For Android, select **Build for Android** on the Windows launcher’s Play screen or under **Settings → Game**. The Android app imports the resulting .fastpack. See the [phone setup guide](docs/fusion-android.md).
