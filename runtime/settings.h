@@ -56,6 +56,9 @@ typedef struct {
     bool movie_audio;
     bool powerup_music;  // Guardian Acorn / Piece of Power music (hle/powerup_music.c)
     bool menu_sounds;    // LAS Recomp's own menu sounds (runtime/menu_sfx.c)
+    int fusion_deadzone; // Extra left-stick dead zone in 5% steps, 0..6
+    int fusion_gpu;      // Prefer discrete (0), integrated (1), or Vulkan driver order (2)
+    int fusion_aniso;    // Game default (0) or requested level for filtered, mipmapped textures
     int fusion_fps_cap;  // optional display cap from 30 to 59, zero keeps the 60 Hz game clock
     bool frame_interp;   // Frame Generation: extra images between the game's frames (runtime/nvn/interp.c)
     bool metal_hud;      // macOS: Apple's Metal Performance HUD over the game (runtime/nvn/metal.m metal_hud_apply)

@@ -12,6 +12,7 @@ extern bool game_is_las(void);  // (runtime/game_addresses.c)
 #include "../rqueue.h"
 #include "../interp.h"
 #include "vk.h"
+#include "fusion_graphics.h"
 #include "../bc.h"
 #include "record.h"
 #include "../astc.h"
@@ -1377,6 +1378,15 @@ static VkCompareOp compare_op(uint32_t f) {
     }
 }
 
+// Samplers are cached by the guest. Freeze the preference for a whole run
+// so newly loaded tracks cannot mix two different filtering policies.
+static int session_filter;
+static bool filter_logged;
+void vk_fusion_filter_start(int level) {
+    session_filter = level;
+    filter_logged = false;
+}
+
 VkSampler vk_sampler(NvnSamplerDesc *d) {
     if (d->backend) return (VkSampler)d->backend;
     VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -1402,13 +1412,21 @@ VkSampler vk_sampler(NvnSamplerDesc *d) {
     if (mf <= 1) si.maxLod = si.minLod + 0.25f;  // not mipmapped: stay on the base level
     if (si.maxLod < si.minLod) si.maxLod = si.minLod;
     si.mipLodBias = d->lod_bias;
-    if (d->max_aniso > 1) { si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = fminf(d->max_aniso, 16); }
     static float lodmin = -1;
     if (lodmin < 0) lodmin = getenv("LARECOMP_LOD_MIN") ? (float)atof(getenv("LARECOMP_LOD_MIN")) : 0;
     if (lodmin > 0 && mf > 1) si.minLod = fmaxf(si.minLod, lodmin);
     static int stest = -1;
     if (stest < 0) stest = getenv("LARECOMP_SAMPLER_TEST") != NULL;
-    if (stest && mf > 1) { si.minLod = 0; si.maxLod = VK_LOD_CLAMP_NONE; si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = 16; }
+    if (stest && mf > 1) { si.minLod = 0; si.maxLod = VK_LOD_CLAMP_NONE; }
+    si.maxAnisotropy = fusion_filter_level(stest && mf > 1 ? 16 : d->max_aniso, session_filter,
+        g_vk.aniso_limit, si.minFilter == VK_FILTER_LINEAR && si.magFilter == VK_FILTER_LINEAR,
+        mf > 1 && si.maxLod > si.minLod, d->compare_mode != 0);
+    si.anisotropyEnable = si.maxAnisotropy > 1;
+    if (!filter_logged && session_filter && si.maxAnisotropy > d->max_aniso && si.anisotropyEnable) {
+        LOG("[vk] mipmapped texture filtering %.1fx (requested %dx, GPU limit %.1fx)\n",
+            si.maxAnisotropy, session_filter, g_vk.aniso_limit);
+        filter_logged = true;
+    }
     if (d->compare_mode) {
         si.compareEnable = VK_TRUE;
         si.compareOp = getenv("LARECOMP_NO_SHADOW") ? VK_COMPARE_OP_ALWAYS : compare_op(d->compare_func);

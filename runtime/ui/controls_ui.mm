@@ -404,6 +404,9 @@ extern "C" void controls_tab_draw(float scale) {
     if (fusion) {
         opt_section("Driving");
         opt_choice("Auto accelerate", &g_settings.auto_accel, FusionDisplay::k_drive, 3, 0, FusionDisplay::drive_help);
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+        opt_choice("Left stick dead zone", &g_settings.fusion_deadzone, FusionDisplay::k_deadzone, 7, 0, FusionDisplay::deadzone_help);
+#endif
     }
     opt_section("Controller");
     if (fusion && opt_toggle("Background input", &g_settings.bg_input, false, "Keep the controller active while using another window."))

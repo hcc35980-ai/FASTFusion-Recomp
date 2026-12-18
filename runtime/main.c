@@ -267,6 +267,11 @@ static void boot(const char *root) {
     { extern void settings_load(void); settings_load(); }
     { extern bool game_is_fusion(void), fusion_boost_session;
       fusion_boost_session = game_is_fusion() && g_settings.unlimited_boost; }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    { extern bool game_is_fusion(void);
+      extern void vk_fusion_filter_start(int level);
+      vk_fusion_filter_start(game_is_fusion() ? g_settings.fusion_aniso : 0); }
+#endif
     kernel_init();
     dispatch_init();
 

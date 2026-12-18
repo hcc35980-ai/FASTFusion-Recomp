@@ -17,6 +17,7 @@
 #include "../../platform.h"
 #include "record.h"
 #include "fusion_clock.h"
+#include "fusion_graphics.h"
 #include "../output_scale.h"
 #include "../renderer.h"
 #include "../pace.h"
@@ -232,43 +233,93 @@ static bool has_ext(VkExtensionProperties *e, uint32_t n, const char *name) {
     return false;
 }
 
-// Discrete GPU first (LARECOMP_GPU=<index> picks one), needs Vulkan 1.3 and a queue that can present.
+// Match the unconditional requests in device creation. API version alone
+// does not check every feature requested by the renderer.
+static bool supports_renderer(VkPhysicalDevice gpu) {
+    VkPhysicalDeviceVulkan13Features v13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    VkPhysicalDeviceVulkan12Features v12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &v13};
+    VkPhysicalDeviceVulkan11Features v11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &v12};
+    VkPhysicalDeviceFeatures2 f = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &v11};
+    vkGetPhysicalDeviceFeatures2(gpu, &f);
+    return v11.storageBuffer16BitAccess && v12.timelineSemaphore && v13.dynamicRendering &&
+           v13.synchronization2 && v13.shaderDemoteToHelperInvocation && v13.shaderTerminateInvocation && v13.maintenance4;
+}
+
+// Check the actual surface before ranking a GPU. A laptop or an external
+// display can expose a capable Vulkan device with no presentation queue.
+static bool presentation_queue(VkPhysicalDevice gpu, uint32_t *family, uint32_t *bits) {
+    uint32_t n = 0;
+    if (vkEnumerateDeviceExtensionProperties(gpu, NULL, &n, NULL) != VK_SUCCESS || !n) return false;
+    VkExtensionProperties *ext = calloc(n, sizeof *ext);
+    if (!ext) return false;
+    bool swap = vkEnumerateDeviceExtensionProperties(gpu, NULL, &n, ext) == VK_SUCCESS &&
+                has_ext(ext, n, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    free(ext);
+    if (!swap) return false;
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, NULL);
+    VkQueueFamilyProperties *queues = calloc(n, sizeof *queues);
+    if (!queues) return false;
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, queues);
+    bool found = false;
+    for (uint32_t i = 0; i < n; ++i) {
+        VkBool32 present = VK_FALSE;
+        const VkQueueFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        if ((queues[i].queueFlags & need) == need && queues[i].queueCount &&
+            vkGetPhysicalDeviceSurfaceSupportKHR(gpu, i, g_vk.surface, &present) == VK_SUCCESS && present) {
+            *family = i;
+            *bits = queues[i].timestampValidBits;
+            found = true;
+            break;
+        }
+    }
+    free(queues);
+    return found;
+}
+
 static void pick_device(void) {
     uint32_t n = 0;
-    vkEnumeratePhysicalDevices(g_vk.inst, &n, NULL);
+    VK_CHECK(vkEnumeratePhysicalDevices(g_vk.inst, &n, NULL));
     if (!n) FATAL("no Vulkan device\n");
     VkPhysicalDevice *pd = calloc(n, sizeof *pd);
-    vkEnumeratePhysicalDevices(g_vk.inst, &n, pd);
+    if (!pd) FATAL("could not allocate the GPU list\n");
+    VK_CHECK(vkEnumeratePhysicalDevices(g_vk.inst, &n, pd));
     int want = getenv("LARECOMP_GPU") ? atoi(getenv("LARECOMP_GPU")) : -1, best = -1, best_score = -1;
+    int preference = 0;
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    preference = g_settings.fusion_gpu;
+#endif
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(pd[i], &p);
         LOG("[vk] gpu %u: %s (api %u.%u.%u)\n", i, p.deviceName, VK_API_VERSION_MAJOR(p.apiVersion),
             VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
         if (p.apiVersion < VK_API_VERSION_1_3) continue;
-        int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
-        if ((int)i == want) score = 100;
-        if (score > best_score) { best_score = score; best = (int)i; }
-    }
-    if (best < 0) FATAL("no Vulkan 1.3 device\n");
-    g_vk.phys = pd[best];
-    free(pd);
-    vkGetPhysicalDeviceProperties(g_vk.phys, &g_vk.props);
-    uint32_t nq = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, NULL);
-    VkQueueFamilyProperties *qp = calloc(nq, sizeof *qp);
-    vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, qp);
-    g_vk.qfam = UINT32_MAX;
-    for (uint32_t i = 0; i < nq; i++) {
-        VkBool32 present = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(g_vk.phys, i, g_vk.surface, &present);
-        if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (qp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && present) {
-            g_vk.qfam = i, g_vk.ts_bits = qp[i].timestampValidBits;
-            break;
+        if (!supports_renderer(pd[i])) {
+            LOG("[vk] skipping gpu %u, required Vulkan features missing\n", i);
+            continue;
+        }
+        uint32_t family, bits;
+        if (!presentation_queue(pd[i], &family, &bits)) {
+            LOG("[vk] skipping gpu %u, no compatible presentation queue or swapchain\n", i);
+            continue;
+        }
+        int score = fusion_gpu_score(preference, p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
+                                     p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,
+                                     p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, (int)i == want);
+        if (score > best_score) {
+            best_score = score;
+            best = (int)i;
+            g_vk.qfam = family;
+            g_vk.ts_bits = bits;
+            g_vk.props = p;
         }
     }
-    free(qp);
-    if (g_vk.qfam == UINT32_MAX) FATAL("no graphics+present queue\n");
+    if (best < 0) FATAL("no suitable Vulkan 1.3 GPU with required rendering features and presentation support\n");
+    g_vk.phys = pd[best];
+    free(pd);
+    if (want >= 0 && want != best) LOG("[vk] requested GPU unavailable, using gpu %d\n", best);
+    if (want < 0 && preference == 1 && g_vk.props.deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+        LOG("[vk] integrated GPU unavailable, using gpu %d\n", best);
     LOG("[vk] using %s\n", g_vk.props.deviceName);
     settings_resolve_defaults(g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
     // On by default on integrated GPUs only: lean usage and the SMAA stencil measured faster on an Intel UHD 770 and
@@ -974,6 +1025,7 @@ static void create_device(void) {
     b->dualSrcBlend = h->dualSrcBlend;
     b->fillModeNonSolid = h->fillModeNonSolid;
     b->samplerAnisotropy = h->samplerAnisotropy;
+    g_vk.aniso_limit = h->samplerAnisotropy ? g_vk.props.limits.maxSamplerAnisotropy : 1.0f;
     b->textureCompressionBC = h->textureCompressionBC;
 #if PLAT_TOUCH
     b->textureCompressionASTC_LDR = h->textureCompressionASTC_LDR;  // (phones: the game's UI icons are ASTC, sampled natively)

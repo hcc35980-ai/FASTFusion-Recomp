@@ -25,6 +25,15 @@ A fresh profile uses Performance mode with `Play-Deck.sh` or when Steam supplies
 
 Open **Settings > Display > Frame rate** in the launcher or the in-game menu. **60 FPS** is the default. **Display refresh** uses frame generation on faster screens, including 90 Hz. This increases graphics load and can show artifacts. Race simulation still targets 60 updates a second. For a lower power target select **30**, **36**, **40**, **45**, **48** or **50 FPS**. Match the screen refresh to the cap or a multiple of it when possible. A machine overloaded even at the lower cap can still stutter.
 
+### Handheld and hybrid GPU settings
+
+These settings are in the Linux and Windows QA builds. The launcher, in-game menu and RecompLauncher use the same saved values.
+
+- **Display > GPU preference** takes effect after closing and reopening the app. Auto favors a dedicated GPU. Prefer integrated favors the built-in GPU. Driver order respects the first compatible hardware device from Vulkan. If the preferred GPU cannot present or lacks required Vulkan features, the launcher tries another compatible device. Check the active GPU on the Game page or in the detailed overlay.
+- **Display > Anisotropic filtering** improves the clarity of surfaces viewed at a shallow angle. Game default keeps the original filtering. Try 4x on a handheld or 8x on a desktop and start the game again. This raises filtering on eligible textures up to the GPU limit. It leaves point sampling and shadow comparisons alone.
+- **Controls > Left stick dead zone** adds a circular dead zone for the primary gamepad. Start at 5% if the ship moves with the stick centered. Leave it Off if Steam Input already corrects the drift. Full stick travel still reaches maximum steering.
+- **F10** cycles Off, Frame rate and Detailed without changing the overlay corner. An existing game binding for F10 takes priority. On Steam Deck, you can assign F10 to a back button using Steam Input.
+
 ### Finding a comfortable setting
 
 **Display > Internal resolution** defaults to **Match window**. The launcher and in-game menu use the same setting. A 1280 x 800 game window with Fill screen uses a 1280 x 800 target, or 960 x 600 at 75%. Original aspect fits 1280 x 720 in that window. The target follows window size without a 1080p minimum. Graphics mode controls game effects separately. The renderer preserves proportions when limiting targets to 3840 x 2160.

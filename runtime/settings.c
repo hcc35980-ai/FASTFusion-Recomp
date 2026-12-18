@@ -275,6 +275,17 @@ void settings_load(void) {
             for (int i = 1; i < N_FPS_CORNERS; i++)
                 if (!strcmp(val, corners[i])) g_settings.fps_corner = i;
         }
+        else if (!strcmp(key, "fusion_deadzone")) {
+            int pct = atoi(val);
+            g_settings.fusion_deadzone = pct >= 0 && pct <= 30 ? (pct + 2) / 5 : 0;
+        }
+        else if (!strcmp(key, "fusion_gpu")) {
+            g_settings.fusion_gpu = !strcmp(val, "integrated") ? 1 : !strcmp(val, "driver") ? 2 : 0;
+        }
+        else if (!strcmp(key, "fusion_aniso")) {
+            g_settings.fusion_aniso = !strcmp(val, "2") ? 2 : !strcmp(val, "4") ? 4 :
+                                      !strcmp(val, "8") ? 8 : !strcmp(val, "16") ? 16 : 0;
+        }
         else if (!strcmp(key, "fusion_fps_cap")) {
             int n = atoi(val);
             g_settings.fusion_fps_cap = n >= 30 && n < 60 ? n : 0;
@@ -472,6 +483,11 @@ void settings_save(void) {
         fprintf(f, "fps_corner = %s\n", corners[c > 0 && c < N_FPS_CORNERS ? c : FPS_TOP_LEFT]);
         fprintf(f, "fps_advanced = %d\n", g_settings.fps_advanced);
     }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    fprintf(f, "fusion_deadzone = %d\n", 5 * g_settings.fusion_deadzone);
+    fprintf(f, "fusion_gpu = %s\n", g_settings.fusion_gpu == 1 ? "integrated" : g_settings.fusion_gpu == 2 ? "driver" : "auto");
+    fprintf(f, "fusion_aniso = %d\n", g_settings.fusion_aniso);
+#endif
     fprintf(f, "fusion_fps_cap = %d\n", g_settings.fusion_fps_cap);
     fprintf(f, "frame_interp = %d\n", g_settings.frame_interp);
 #if defined(__linux__) && !defined(__ANDROID__)

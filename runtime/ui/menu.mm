@@ -280,6 +280,9 @@ static int kbd_cut(char *s, int max_units) {
 // The game gets no input while this is true (runtime/hle/input.c): menu or name entry up.
 extern "C" bool menu_input_captured(void) { return capturing(); }
 
+extern "C" bool game_is_fusion(void);
+#include "fast_display.inc"
+
 bool menu_handle_event(const SDL_Event *e) {
     static uint32_t pad_held;  // (controller buttons down, by bit: the menu's two-button shortcuts)
     if (g_open.load() && bind_capture_event(e)) return true;  // Controls tab waiting for a new binding: it takes the press
@@ -308,6 +311,21 @@ bool menu_handle_event(const SDL_Event *e) {
             if (!typing) set_open(!g_open.load());  // (Esc with the menu open goes to ImGui below: it cancels a field)
             return true;
         }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+        if (e->key.scancode == SDL_SCANCODE_F10 && !typing && game_is_fusion()) {
+            // Respect custom bindings saved before the shortcut was introduced.
+            bool bound = false;
+            for (int key : g_bind_key) if (key == SDL_SCANCODE_F10) bound = true;
+            if (!bound) {
+                if (!e->key.repeat) {
+                    FusionDisplay::overlay_cycle();
+                    if (!g_open.load()) settings_save();
+                    fprintf(stderr, "[menu] F10 overlay %s\n", FusionDisplay::k_overlay[FusionDisplay::overlay_get()]);
+                }
+                return true;
+            }
+        }
+#endif
         if (!e->key.repeat && (e->key.scancode == SDL_SCANCODE_F11 ||
                                (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))) ||
                                (e->key.scancode == SDL_SCANCODE_F && (e->key.mod & SDL_KMOD_GUI) && (e->key.mod & SDL_KMOD_CTRL)))) {
@@ -740,9 +758,6 @@ static void metal_hud_restart_popup(float scale) {
 }
 #endif
 
-// Same values and setting mappings as the launcher's Display page.
-extern "C" bool game_is_fusion(void);
-#include "fast_display.inc"
 
 static void fusion_display_options(void) {
     using namespace FusionDisplay;
@@ -765,7 +780,7 @@ static void fusion_display_options(void) {
     opt_choice("Presentation", &g_settings.fusion_present, k_present, 4, 0, present_help);
 #endif
     i = overlay_get();
-    if (opt_choice("Performance overlay", &i, k_overlay, 3, 0, "Show FPS alone or include frame times and GPU usage.")) overlay_set(i);
+    if (opt_choice("Performance overlay", &i, k_overlay, 3, 0, "F10 cycles between Off, Frame rate and Detailed during play.")) overlay_set(i);
     i = g_settings.fps_corner >= FPS_TOP_LEFT && g_settings.fps_corner < N_FPS_CORNERS ? g_settings.fps_corner - 1 : 0;
     if (opt_choice("Overlay position", &i, k_places, 4, 0, "Choose a corner for the performance overlay.")) {
         g_settings.fps_corner = i + 1;
@@ -773,6 +788,11 @@ static void fusion_display_options(void) {
     }
 
     opt_section("Graphics");
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    opt_choice("GPU preference", &g_settings.fusion_gpu, k_gpu, 3, 0, gpu_help);
+    i = aniso_get();
+    if (opt_choice("Anisotropic filtering", &i, k_aniso, 5, 0, aniso_help)) aniso_set(i);
+#endif
     opt_choice("Graphics mode", &g_settings.fusion_mode, k_modes, 3, 0, mode_help);
     i = res_get();
     if (opt_preview("Internal resolution", &i, k_res, resolution_count, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);

@@ -285,6 +285,35 @@
       }
     },
     {
+      "id": "fusion_gpu",
+      "label": "GPU preference",
+      "group": "Display",
+      "help": "Auto prefers a dedicated GPU. Driver order follows Vulkan. Restart the app to switch GPUs.",
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "fusion_gpu": "auto"
+          }
+        },
+        {
+          "label": "Prefer integrated",
+          "set": {
+            "fusion_gpu": "integrated"
+          }
+        },
+        {
+          "label": "Driver order",
+          "set": {
+            "fusion_gpu": "driver"
+          }
+        }
+      ],
+      "defaults": {
+        "fusion_gpu": "auto"
+      }
+    },
+    {
       "id": "graphics_mode",
       "label": "Graphics mode",
       "group": "Display",
@@ -372,6 +401,47 @@
       "defaults": {
         "resolution": "match",
         "dynamic_resolution": "0"
+      }
+    },
+    {
+      "id": "fusion_aniso",
+      "label": "Anisotropic filtering",
+      "group": "Display",
+      "help": "Sharpen road textures at an angle. Higher levels use more GPU time. Applies at the next game start.",
+      "choices": [
+        {
+          "label": "Game default",
+          "set": {
+            "fusion_aniso": "0"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "fusion_aniso": "2"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "fusion_aniso": "4"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "fusion_aniso": "8"
+          }
+        },
+        {
+          "label": "16x",
+          "set": {
+            "fusion_aniso": "16"
+          }
+        }
+      ],
+      "defaults": {
+        "fusion_aniso": "0"
       }
     },
     {
@@ -627,6 +697,59 @@
       ],
       "defaults": {
         "auto_accelerate": "0"
+      }
+    },
+    {
+      "id": "fusion_deadzone",
+      "label": "Left stick dead zone",
+      "group": "Controls",
+      "help": "Start with 5% for drift. Leave off if Steam Input already corrects it.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "fusion_deadzone": "0"
+          }
+        },
+        {
+          "label": "5%",
+          "set": {
+            "fusion_deadzone": "5"
+          }
+        },
+        {
+          "label": "10%",
+          "set": {
+            "fusion_deadzone": "10"
+          }
+        },
+        {
+          "label": "15%",
+          "set": {
+            "fusion_deadzone": "15"
+          }
+        },
+        {
+          "label": "20%",
+          "set": {
+            "fusion_deadzone": "20"
+          }
+        },
+        {
+          "label": "25%",
+          "set": {
+            "fusion_deadzone": "25"
+          }
+        },
+        {
+          "label": "30%",
+          "set": {
+            "fusion_deadzone": "30"
+          }
+        }
+      ],
+      "defaults": {
+        "fusion_deadzone": "0"
       }
     },
     {

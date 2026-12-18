@@ -14,6 +14,7 @@
 #include "../nvn/nvn.h"
 #include "../nvn/renderer.h"
 #include "../settings.h"
+#include "../fusion_steering.h"
 #include "../input_bind.h"
 #include "../rumble.h"
 #include "../led.h"
@@ -1131,7 +1132,13 @@ static void fill_state(Cpu *c) {
     if (!menu) b = fast_auto_accel(b);
     int32_t tlx, tly;
     touch_stick(&tlx, &tly);
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx + tlx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly + tly) + script_ly);
+    int32_t px = pad_lx, py = pad_ly;
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    extern bool game_is_fusion(void);
+    if (!menu && g_settings.fusion_deadzone && game_is_fusion())
+        fusion_steering(&px, &py, g_settings.fusion_deadzone);
+#endif
+    int32_t lx = clamp_axis((menu ? 0 : key_lx + px + tlx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + py + tly) + script_ly);
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry);
     if (!menu) {  // d-pad items (setting): the Items page assigns, play uses (runtime/hle/dpad_items.c; before mirroring:
         extern uint64_t dpad_items_input(uint64_t b);  // the d-pad as held)

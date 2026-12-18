@@ -4,6 +4,19 @@ namespace FusionDisplay {
 static const char *const k_present[] = {"Auto", "FIFO (VSync)", "Mailbox", "Immediate"};
 static const char *present_help = "FIFO waits for refresh. Mailbox shows the newest frame. Immediate can tear. Unsupported modes and frame generation use FIFO.";
 #endif
+static const char *const k_deadzone[] = {"Off", "5%", "10%", "15%", "20%", "25%", "30%"};
+static const char *deadzone_help = "Ignore left-stick drift. Try 5% first. Leave off if Steam Input already corrects drift.";
+static const char *const k_gpu[] = {"Auto", "Prefer integrated", "Driver order"};
+static const char *const k_aniso[] = {"Game default", "2x", "4x", "8x", "16x"};
+static const char *gpu_help = "Auto prefers a dedicated GPU. Driver order follows Vulkan. Close and reopen the app to switch GPUs.";
+static const char *aniso_help = "Improve road texture clarity at an angle. Higher levels can cost GPU time. Applies on next game start.";
+static int aniso_get() {
+    for (int i = 1; i <= 4; ++i) if (g_settings.fusion_aniso == (1 << i)) return i;
+    return 0;
+}
+static void aniso_set(int i) {
+    if (i >= 0 && i <= 4) g_settings.fusion_aniso = i ? (1 << i) : 0;
+}
 static const int resolution_modes[] = {RES_MATCH, RES_Q85, RES_Q75, RES_TWO_THIRDS, RES_Q50, RES_Q25, 2};
 static constexpr int resolution_count = sizeof resolution_modes / sizeof resolution_modes[0];
 static int res_get() {
@@ -29,6 +42,7 @@ static void overlay_set(int i) {
     g_settings.show_fps = i ? g_settings.fps_corner : FPS_OFF;
     g_settings.fps_advanced = i == 2;
 }
+static void overlay_cycle() { overlay_set((overlay_get() + 1) % 3); }
 const char *const k_res[] = {"Match window", "85%", "75%", "Two thirds", "50%", "25%", "2x supersampling"};
 const char *const k_ups[] = {"Auto", "Bilinear", "AMD FSR 1"};
 const char *const k_overlay[] = {"Off", "Frame rate", "Detailed"};

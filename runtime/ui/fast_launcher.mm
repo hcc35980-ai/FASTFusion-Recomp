@@ -87,7 +87,8 @@ void display_defaults(SDL_Window *win) {
     const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
     if (!m || m->w <= 0) return;
     char b[64];
-    snprintf(b, sizeof b, "%d x %d, %d Hz", m->w, m->h, (int)(m->refresh_rate + 0.5f));
+    if (m->refresh_rate > 0) snprintf(b, sizeof b, "%d x %d, %d Hz", m->w, m->h, (int)(m->refresh_rate + 0.5f));
+    else snprintf(b, sizeof b, "%d x %d", m->w, m->h);
     g_display = b;
     g_disp_w = m->w, g_disp_h = m->h;
     if (g_settings.game_w > 0 && g_settings.game_h > 0) return;
@@ -558,7 +559,7 @@ void rows_resolution() {
 }
 void rows_overlay() {
     int i = overlay_get();
-    if (combo("Performance overlay", "Frame rate counter in a corner, or the full overlay with frame times, GPU load and draw counts.", &i, k_overlay, 3)) overlay_set(i);
+    if (combo("Performance overlay", "F10 cycles between Off, Frame rate and Detailed during play.", &i, k_overlay, 3)) overlay_set(i);
     static const char *const corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
     i = g_settings.fps_corner >= FPS_TOP_LEFT && g_settings.fps_corner < N_FPS_CORNERS ? g_settings.fps_corner - 1 : 0;
     if (combo("Overlay position", "Which corner of the screen the overlay sits in.", &i, corners, 4)) {
@@ -710,6 +711,8 @@ void reset_page(int page, SDL_Window *win) {
     const Settings *d = settings_defaults();
     switch (page) {
     case P_DISPLAY:
+        g_settings.fusion_gpu = d->fusion_gpu;
+        g_settings.fusion_aniso = d->fusion_aniso;
         g_settings.fusion_fps_cap = d->fusion_fps_cap, g_settings.frame_interp = d->frame_interp;
 #if defined(__linux__) && !defined(__ANDROID__)
         g_settings.fusion_present = d->fusion_present;
@@ -730,6 +733,7 @@ void reset_page(int page, SDL_Window *win) {
         g_settings.shader_prep = d->shader_prep, g_settings.shader_wait = d->shader_wait;
         break;
     case P_CONTROLS:
+        g_settings.fusion_deadzone = d->fusion_deadzone;
         g_settings.rumble = d->rumble, g_settings.rumble_strength = d->rumble_strength, g_settings.face_by_label = d->face_by_label, g_settings.face_swap_xy = d->face_swap_xy, g_settings.bg_input = d->bg_input, g_settings.auto_accel = d->auto_accel;
         bind_reset(BIND_DEV_KEY), bind_reset(BIND_DEV_PAD);
         break;
@@ -863,6 +867,7 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         fast_pad_diagram(ImGui::GetContentRegionAvail().x);
         section("DRIVING");
         combo("Auto accelerate", drive_help, &g_settings.auto_accel, k_drive, 3);
+        combo("Left stick dead zone", deadzone_help, &g_settings.fusion_deadzone, k_deadzone, 7);
         section("CONTROLLER");
         toggle("Vibration", "Controller rumble from the game.", &g_settings.rumble);
         static const char *const str[] = {"25%", "50%", "75%", "100%"};
@@ -910,6 +915,7 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     switch (page) {
     case P_DISPLAY: {
         section("GRAPHICS");
+        combo("GPU preference", gpu_help, &g_settings.fusion_gpu, k_gpu, 3);
         combo("Graphics mode", mode_help, &g_settings.fusion_mode, k_modes, 3);
         i = res_get();
         if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, resolution_count)) res_set(i);
@@ -920,6 +926,8 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         }
         i = ups_get();
         if (combo("Upscaler", "How the game's picture is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
+        i = aniso_get();
+        if (combo("Anisotropic filtering", aniso_help, &i, k_aniso, 5)) aniso_set(i);
         fsrdl_rows();
         // Anti-aliasing follows the upscaler, shown only: FSR smooths edges itself (SMAA on top only softens), plain
         // Bilinear gets SMAA (user 2026-12-10)

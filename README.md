@@ -94,6 +94,8 @@ Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from
 
 The [Linux and Windows test branch](https://github.com/hcc35980-ai/FASTFusion-Recomp/tree/qa/linux-presentation) uses **Match window** by default, including 1280 x 800 on handhelds. It adds **85%** and **Two thirds** rendering, **36** and **48 FPS** caps, and a more efficient FSR 1 pass for cropped images. Under **Display → Performance overlay → Detailed**, compare the scaling input with the window size and check the 95th percentile frame time. Linux also shows the active [Vulkan presentation mode](docs/fusion-linux.md#troubleshooting-uneven-frames). These changes are pending release.
 
+On that branch, press **F10** during a race to cycle the performance overlay. **Display** also offers GPU preference and anisotropic filtering for road textures. For stick drift, try **Controls > Left stick dead zone > 5%**. See [handheld and hybrid GPU settings](docs/fusion-linux.md#handheld-and-hybrid-gpu-settings).
+
 ## More PC options
 
 - **Display** offers Quality, Pure and Performance presets, internal resolution, SMAA and a performance overlay. Choose **Fill screen** or keep **Original 16:9** with side bars on a wider display.
