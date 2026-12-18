@@ -16,6 +16,7 @@
 #include "vk.h"
 #include "../../platform.h"
 #include "record.h"
+#include "fusion_clock.h"
 #include "../output_scale.h"
 #include "../renderer.h"
 #include "../pace.h"
@@ -1098,6 +1099,9 @@ void vk_pipeline_cache_save(void) {
 // ================================================================== swapchain
 static bool sc_interp;  // (the swapchain was made for Frame Generation: FIFO; the menu's toggle makes a new one if the mode differs)
 static VkPresentModeKHR sc_mode;  // (the swapchain's present mode)
+#if defined(__linux__) && !defined(__ANDROID__)
+static int sc_preference;
+#endif
 static VkPresentModeKHR present_mode(void) {
     // MAILBOX by default: the game paces itself (vi.c's emulated 60 Hz vsync), and with FIFO every submission
     // queued behind the one waiting for a window image, so the game's fence waits followed the presentation engine:
@@ -1108,6 +1112,12 @@ static VkPresentModeKHR present_mode(void) {
     const char *e = getenv("LARECOMP_VK_PRESENT");
     sc_interp = interp_wanted() == INTERP_ON;
     if (!e && sc_interp) e = "fifo";
+#if defined(__linux__) && !defined(__ANDROID__)
+    sc_preference = g_settings.fusion_present;
+    if (!e && sc_preference) {
+        e = sc_preference == 1 ? "fifo" : sc_preference == 2 ? "mailbox" : "immediate";
+    }
+#endif
     VkPresentModeKHR want = !e || !strcmp(e, "mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
                           : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
     uint32_t n = 0;
@@ -1123,7 +1133,11 @@ static VkPresentModeKHR present_mode(void) {
 // (AMD on Windows) both settings are FIFO, and remaking the same swapchain left 60 fps stuttering on a 144 Hz display
 // until a restart (#602; 60 Hz was fine). present_mode updates sc_interp: asked once per toggle.
 static bool sc_mode_changed(void) {
-    return sc_interp != (interp_wanted() == INTERP_ON) && present_mode() != sc_mode;
+    bool changed = sc_interp != (interp_wanted() == INTERP_ON);
+#if defined(__linux__) && !defined(__ANDROID__)
+    changed |= sc_preference != g_settings.fusion_present;
+#endif
+    return changed && present_mode() != sc_mode;
 }
 
 #ifdef __ANDROID__
@@ -2127,7 +2141,12 @@ static void frame_limit(void) {
         uint64_t limited = 1000000000ull / (uint64_t)cap;
         if (limited > step) step = limited;
     }
-    next = (now > next + 2000000ull ? now : next) + step;
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (game_is_fusion() && !g_settings.frame_interp)
+        next = fusion_next_tick(next, now, step);
+    else
+#endif
+        next = (now > next + 2000000ull ? now : next) + step;
     g_blocked_ns += plat_now_ns() - t0;
 }
 

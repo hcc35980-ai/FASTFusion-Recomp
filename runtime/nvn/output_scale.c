@@ -1180,7 +1180,15 @@ void output_scale_log(unsigned long long frame, double dw, double dh, const OutS
 
 // The render height for a mode, in units of the Switch's 1080 lines (Match display for Dynamic: its own steps come on top)
 // FAST Fusion's 3D view against its 1920x1080 screen, by its graphics mode (settings.h fusion_mode)
-double output_scale_fusion_mode_k(void) { return g_settings.fusion_mode == 1 ? 1.0 : g_settings.fusion_mode == 2 ? 1920.0 / 960.0 : 1920.0 / 1120.0; }
+// The game reads its graphics mode at boot. Menu edits are for the next Play.
+// Keep live resolution changes relative to the view that is actually in use.
+static int running_mode = -1;
+void output_scale_fusion_start(int mode) { running_mode = mode; }
+static double fusion_width(void) {
+    int m = running_mode < 0 ? g_settings.fusion_mode : running_mode;
+    return m == 1 ? 1920.0 : m == 2 ? 960.0 : 1120.0;
+}
+double output_scale_fusion_mode_k(void) { return 1920.0 / fusion_width(); }
 // The factor mode_height applied on top of the chosen size (1: none): the frame's scale over it is the chosen size's
 double output_scale_fusion_k(void) {
     extern bool game_is_fusion(void);
@@ -1197,7 +1205,7 @@ static double mode_height(int mode, double dw, double dh, bool reshape, double f
         // ...but no further than the race view reaching 3840x2160 itself: past that tex_cap shrank its full-size targets
         // and left the half-size ones, out of step (straight-edged dark streaks over the track at 2x on a 3440x1440
         // screen: user 2026-12-12). The view's own width by the mode, on the window's shape when the picture is reshaped
-        double base = g_settings.fusion_mode == 1 ? 1920.0 : g_settings.fusion_mode == 2 ? 960.0 : 1120.0;
+        double base = fusion_width();
         double shape = reshape && dh > 0 ? (dw / dh) / (16.0 / 9.0) : 1.0;
         double hmax = fmin(3840.0 / (base * fmax(shape, 1.0)), 2160.0 / (base * 9.0 / 16.0));
         return fmin(mode * output_scale_fusion_mode_k(), fmax(hmax, 1.0));

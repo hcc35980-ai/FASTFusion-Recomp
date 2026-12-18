@@ -278,6 +278,11 @@ void settings_load(void) {
             g_settings.fusion_fps_cap = n >= 30 && n < 60 ? n : 0;
         }
         else if (!strcmp(key, "frame_interp")) g_settings.frame_interp = atoi(val) != 0;
+#if defined(__linux__) && !defined(__ANDROID__)
+        else if (!strcmp(key, "fusion_present")) {
+            g_settings.fusion_present = !strcmp(val, "fifo") ? 1 : !strcmp(val, "mailbox") ? 2 : !strcmp(val, "immediate") ? 3 : 0;
+        }
+#endif
         else if (!strcmp(key, "metal_hud")) g_settings.metal_hud = atoi(val) != 0;
         else if (!strcmp(key, "resolution")) {  // (auto: never chosen, the GPU's default)
             int n = atoi(val);
@@ -466,6 +471,10 @@ void settings_save(void) {
     }
     fprintf(f, "fusion_fps_cap = %d\n", g_settings.fusion_fps_cap);
     fprintf(f, "frame_interp = %d\n", g_settings.frame_interp);
+#if defined(__linux__) && !defined(__ANDROID__)
+    fprintf(f, "fusion_present = %s\n", g_settings.fusion_present == 1 ? "fifo" :
+            g_settings.fusion_present == 2 ? "mailbox" : g_settings.fusion_present == 3 ? "immediate" : "auto");
+#endif
 #ifdef __APPLE__
     fprintf(f, "metal_hud = %d\n", g_settings.metal_hud);
 #endif

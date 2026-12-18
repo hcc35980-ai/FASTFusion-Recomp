@@ -1,5 +1,9 @@
 // Shared values and conversions for the launcher and the in-game menu.
 namespace FusionDisplay {
+#if defined(__linux__) && !defined(__ANDROID__)
+static const char *const k_present[] = {"Auto", "FIFO (VSync)", "Mailbox", "Immediate"};
+static const char *present_help = "FIFO waits for refresh. Mailbox shows the newest frame. Immediate can tear. Unsupported modes and frame generation use FIFO.";
+#endif
 static int res_get() {
     if (g_settings.res_auto) return 0;
     switch (g_settings.res_mode) { case RES_Q75: return 2; case RES_Q50: return 3; case RES_Q25: return 4; case 2: return 5; default: return 1; }

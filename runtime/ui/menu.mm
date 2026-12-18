@@ -760,6 +760,9 @@ static void fusion_display_options(void) {
     opt_section("Performance");
     int i = rate_get();
     if (opt_choice("Frame rate", &i, k_rates, 6, 1, rate_help)) rate_set(i);
+#if defined(__linux__) && !defined(__ANDROID__)
+    opt_choice("Presentation", &g_settings.fusion_present, k_present, 4, 0, present_help);
+#endif
     i = overlay_get();
     if (opt_choice("Performance overlay", &i, k_overlay, 3, 0, "Show FPS alone or include frame times and GPU usage.")) overlay_set(i);
     i = g_settings.fps_corner >= FPS_TOP_LEFT && g_settings.fps_corner < N_FPS_CORNERS ? g_settings.fps_corner - 1 : 0;

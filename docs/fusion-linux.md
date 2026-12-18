@@ -25,6 +25,12 @@ A fresh profile uses Performance mode with `Play-Deck.sh` or when Steam supplies
 
 Open **Settings > Display > Frame rate** in the launcher or the in-game menu. **60 FPS** is the default. **Display refresh** uses frame generation on faster screens, including 90 Hz. This increases graphics load and can show artifacts. Race simulation still targets 60 updates a second. For a lower power target select **30**, **40**, **45** or **50 FPS**. Match the screen refresh to the cap or a multiple of it when possible. A machine overloaded even at the lower cap can still stutter.
 
+### Troubleshooting uneven frames
+
+In **Display > Presentation**, start with **Auto**. It prefers Mailbox, which shows the newest complete frame. Try **FIFO (VSync)** if frames arrive unevenly under your compositor. **Immediate** can reduce waiting but can cause tearing. Unsupported modes fall back to FIFO. Display refresh with frame generation requests FIFO to keep intermediate frames in order. An explicit `LARECOMP_VK_PRESENT` environment override takes priority.
+
+For a repeatable test, use the same track twice at a fixed frame rate. Compare the same bend on the first and second laps with **Performance overlay > Detailed**. Record the GPU, driver, desktop or Gaming Mode, refresh rate and the swapchain line in `lasrecomp.log`. If GPU time exceeds 16.7 ms at 60 FPS, try 75% internal resolution before changing presentation again.
+
 **Controls > Auto accelerate** offers Off, Semi and Full. You still steer the ship. Semi latches after holding the throttle for three seconds. The computer driver used in automated testing is separate.
 
 ## Files and troubleshooting

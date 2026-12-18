@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -569,12 +570,17 @@ void row_fullscreen(SDL_Window *win) {
 // overruled): "renderModeConsole" and "renderModeHandheld" become RenderMode::quality / pure / performance. The game
 // reads its save when it starts, so it starts in that mode. No save yet: the game's first one is made Quality (fs.c).
 static void fast_write_graphics_mode(void) {
+    output_scale_fusion_start(g_settings.fusion_mode);
     char path[700];
     const char *dir = getenv("LARECOMP_SAVE_DIR");
     if (dir) snprintf(path, sizeof path, "%s/save_0/save.bin", dir);
     else snprintf(path, sizeof path, "%s/save/save_0/save.bin", rt_data_root());
     FILE *f = fopen(path, "rb");
-    if (!f) return;
+    if (!f) {
+        // Before the first save the game always boots in Performance.
+        if (errno == ENOENT) output_scale_fusion_start(2);
+        return;
+    }
     std::string s;
     char buf[4096];
     for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
@@ -695,6 +701,9 @@ void reset_page(int page, SDL_Window *win) {
     switch (page) {
     case P_DISPLAY:
         g_settings.fusion_fps_cap = d->fusion_fps_cap, g_settings.frame_interp = d->frame_interp;
+#if defined(__linux__) && !defined(__ANDROID__)
+        g_settings.fusion_present = d->fusion_present;
+#endif
         g_settings.aspect = d->aspect, g_settings.fusion_mode = d->fusion_mode;
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
@@ -828,6 +837,9 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         section("PERFORMANCE");
         i = rate_get();
         if (combo("Frame rate", rate_help, &i, k_rates, 6)) rate_set(i);
+#if defined(__linux__) && !defined(__ANDROID__)
+        combo("Presentation", present_help, &g_settings.fusion_present, k_present, 4);
+#endif
         rows_overlay();
         section("WINDOW");
         toggle("Remember window size", "Reuse the last window size on launch.", &g_settings.remember_window);
@@ -1153,6 +1165,7 @@ extern "C" const char *fast_direct_root(const char *root) {
 }
 
 extern "C" const char *fast_launcher_run(const char *root) {
+    output_scale_fusion_start(-1); // Preview the pending mode when returning from a race.
     gamebuild_tidy();  // (an unpacked builder left over, or an older release's builder folders after an update)
     {   // the folder chosen before, else the one given on the command line
         std::string saved;
