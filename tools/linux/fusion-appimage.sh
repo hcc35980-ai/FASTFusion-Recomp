@@ -49,6 +49,14 @@ cfg.pop("inputs", None)
 cfg.pop("prepare", None)
 cfg["start"] = {"program": ["FASTFusion.AppImage"]}
 cfg["folders"].pop("game", None)
+rates = next(i for i, item in enumerate(cfg["settings"]) if item["id"] == "frame_rate")
+cfg["settings"].insert(rates + 1, {
+    "id": "presentation", "label": "Presentation", "group": "Display",
+    "help": "Frame generation requests FIFO. Immediate can cause tearing.",
+    "choices": [{"label": label, "set": {"fusion_present": value}} for label, value in
+                [("Auto", "auto"), ("FIFO (VSync)", "fifo"), ("Mailbox", "mailbox"), ("Immediate", "immediate")]],
+    "defaults": {"fusion_present": "auto"}
+})
 pathlib.Path(sys.argv[1]).write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 PY
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tools/appimagetool-x86_64.AppImage" --no-appstream \

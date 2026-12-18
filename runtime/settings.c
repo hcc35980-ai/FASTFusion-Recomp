@@ -197,6 +197,8 @@ bool g_gpu_integrated;
 static const char *res_name(int m) {
     static char n[8];
     if (m >= 1 && m <= 8) { snprintf(n, sizeof n, "%dx", m); return n; }
+    if (m == RES_Q85) return "85%";
+    if (m == RES_TWO_THIRDS) return "2/3";
     return m == RES_Q75 ? "75%" : m == RES_Q50 ? "50%" : m == RES_Q25 ? "25%" : "match";
 }
 
@@ -290,7 +292,8 @@ void settings_load(void) {
             if (g_settings.res_auto) { g_settings.res_mode = g_default_res_mode; continue; }
             // ("dynamic": older files, when Dynamic was one of these - its toggle now, over Match display)
             if (!strcmp(val, "dynamic")) { g_settings.dyn_res = true, g_settings.res_mode = RES_MATCH; continue; }
-            g_settings.res_mode = (!strcmp(val, "75%") || !strcmp(val, "67%")) ? RES_Q75 :
+            g_settings.res_mode = !strcmp(val, "85%") ? RES_Q85 : !strcmp(val, "2/3") ? RES_TWO_THIRDS :
+                                  (!strcmp(val, "75%") || !strcmp(val, "67%")) ? RES_Q75 :
                                   !strcmp(val, "50%") ? RES_Q50 : !strcmp(val, "25%") ? RES_Q25 :
                                   (n >= 1 && n <= 4) ? n : n > 4 ? 4 : RES_MATCH;  // (5x-8x were removed)
         }

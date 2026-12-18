@@ -9359,10 +9359,32 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
     float fx = b->scalable && b->ax > 0 ? b->sx / b->ax : 1, fy = b->scalable && b->ay > 0 ? b->sy / b->ay : 1;
     bool upscaled = false, rcas_done = true;
     bool whole = pv[4] == 0 && pv[5] == 0 && pv[6] == 1 && pv[7] == 1;  // (no crop: the upscaled image lands 1:1)
-    VkImageView src = post_process(cb, b, fx, fy, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh, &upscaled, whole,
-                                   &rcas_done);
+    // Fusion presents the upper-left quarter of a double-sized window texture.
+    // Upscale only the visible pixels. EASU already clamps its taps to the
+    // supplied content bounds. The resulting 1:1 view can sharpen at present.
+    extern bool game_is_fusion(void);
+    bool fusion = game_is_fusion();
+    if (fusion) {
+        int iw = (int)lroundf(b->width * fx * pv[6]), ih = (int)lroundf(b->height * fy * pv[7]);
+        int ow = (int)lroundf(vw), oh = (int)lroundf(vh);
+        output_scale_note_view(iw, ih);
+        static int last_iw, last_ih, last_ow, last_oh, reports;
+        if (reports < 32 && (iw != last_iw || ih != last_ih || ow != last_ow || oh != last_oh)) {
+            LOG("[view] visible input %dx%d -> viewport %dx%d\n", iw, ih, ow, oh);
+            last_iw = iw; last_ih = ih; last_ow = ow; last_oh = oh;
+            ++reports;
+        }
+    }
+    bool quarter = fusion && g_settings.upscaler == UPSCALE_FSR1 &&
+                   pv[4] == 0 && pv[5] == 0 && pv[6] == 0.5f && pv[7] == 0.5f &&
+                   !(b->width & 1) && !(b->height & 1) && fx == 1 && fy == 1;
+    VkImageView src = quarter
+        ? post_process(cb, b, 0.5f, 0.5f, vw, vh, &upscaled, true, &rcas_done)
+        : post_process(cb, b, fx, fy, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh,
+                       &upscaled, whole, &rcas_done);
     float pvc[8];
     memcpy(pvc, pv, sizeof pvc);
+    if (quarter && upscaled) pvc[6] = pvc[7] = 1;
     if (!upscaled) { pvc[4] *= fx; pvc[5] *= fy; pvc[6] *= fx; pvc[7] *= fy; }
     pv = pvc;
     g_vk_scene_view = src;  // (the open menu's glare guard reads it: runtime/ui/plastic.mm)

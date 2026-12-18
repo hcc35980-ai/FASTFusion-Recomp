@@ -9,6 +9,7 @@
 #include <float.h>
 #include <math.h>
 #include <pthread.h>
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -759,7 +760,7 @@ static void fusion_display_options(void) {
 
     opt_section("Performance");
     int i = rate_get();
-    if (opt_choice("Frame rate", &i, k_rates, 6, 1, rate_help)) rate_set(i);
+    if (opt_choice("Frame rate", &i, k_rates, rate_count, 1, rate_help)) rate_set(i);
 #if defined(__linux__) && !defined(__ANDROID__)
     opt_choice("Presentation", &g_settings.fusion_present, k_present, 4, 0, present_help);
 #endif
@@ -774,7 +775,7 @@ static void fusion_display_options(void) {
     opt_section("Graphics");
     opt_choice("Graphics mode", &g_settings.fusion_mode, k_modes, 3, 0, mode_help);
     i = res_get();
-    if (opt_preview("Internal resolution", &i, k_res, 6, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);
+    if (opt_preview("Internal resolution", &i, k_res, resolution_count, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);
     i = ups_get();
     if (opt_preview("Upscaler", &i, k_ups, 3, 0, "Scale the rendered image to the window. AMD FSR 1 adds sharpening.")) ups_set(i);
     opt_section("Effects");
@@ -2041,6 +2042,9 @@ static void bar_draw(ImGuiIO &io, float scale) {
 // against the frame pacing target, the game thread's, the render thread's and the GPU's busy share of a frame,
 // Dynamic's resolution, memory, the renderer's work per frame, shader builds and where the game is. A see-through box
 // as the plain counter's, not the menus' plastic. (hud_stats.h: what it reads; called inside the "##fps" corner set up)
+#if defined(__linux__) && !defined(__ANDROID__)
+extern "C" const char *fusion_active_presentation(void);
+#endif
 extern "C" const char *game_level_name(void);    // hle/widescreen.c
 extern "C" bool game_camera_zone_id(uint32_t *id);
 // Show FPS's counter (user 2026-11-12): the frame rate alone in the advanced overlay's box, its number bright and "fps"
@@ -2106,11 +2110,14 @@ static void perf_overlay(float scale) {
     // frame's own time sits at the target while it keeps up): 60's, or 30's while the game runs at 30 (Internal FPS
     // target 30, or frame pacing holding it there); under Frame Generation the game's own frame rate before it
     float target = ph.hold30 || settings_fps_target() == FPS_TARGET_30 ? 33.3f : 16.7f;
+    const bool fusion_stats = game_is_fusion();
+    if (fusion_stats && !g_settings.frame_interp && g_settings.fusion_fps_cap >= 30 && g_settings.fusion_fps_cap < 60)
+        target = 1000.0f / g_settings.fusion_fps_cap;
     if (g_settings.frame_interp && ph.fps > 0 && shown > ph.fps * 1.3)
         snprintf(head, sizeof head, L("%.0f game, %.1f / %.1f ms"), ph.fps, ph.work_ms, target);
     else snprintf(head, sizeof head, "%.1f / %.1f ms", ph.work_ms, target);
     struct Line { const char *label; char value[80]; ImU32 col; };
-    Line lines[8];
+    Line lines[12];
     int nl = 0;
     auto add = [&](const char *label, ImU32 col) -> char * {
         Line &l = lines[nl++];
@@ -2122,7 +2129,25 @@ static void perf_overlay(float scale) {
     if (rw > 0) {
         if (g_settings.dyn_res)
             snprintf(add(L("Resolution"), c_text), 80, "%dx%d  %.0f%%", rw, rh2, output_scale_dynamic_factor() * 100);
-        else snprintf(add(L("Resolution"), c_text), 80, "%dx%d", rw, rh2);
+        else snprintf(add(fusion_stats ? "Scaling input" : L("Resolution"), c_text), 80, "%dx%d", rw, rh2);
+    }
+    if (fusion_stats) {
+#if defined(__linux__) && !defined(__ANDROID__)
+        snprintf(add("Presentation", c_text), 80, "%s", fusion_active_presentation());
+#endif
+        ImVec2 output = ImGui::GetIO().DisplaySize;
+        ImVec2 pixels = ImGui::GetIO().DisplayFramebufferScale;
+        output.x *= pixels.x;
+        output.y *= pixels.y;
+        snprintf(add("Window", c_text), 80, "%.0fx%.0f", output.x, output.y);
+        if (ph.n >= 30 && ph.n <= HUD_FRAMES) {
+            float samples[HUD_FRAMES];
+            std::copy_n(ph.frame_ms, ph.n, samples);
+            const int index = ph.n - 1 - ph.n / 20;
+            std::nth_element(samples, samples + index, samples + ph.n);
+            float p95 = samples[index];
+            snprintf(add("Frame time (95th percentile)", p95 > target * 1.1f ? c_warn : c_ok), 80, "%.1f ms", p95);
+        }
     }
     if (uint64_t ram = plat_mem_used_bytes()) snprintf(add(L("Memory"), c_text), 80, "%.1f GB", ram / 1073741824.0);
     if (rh.gpu_bytes) snprintf(add(L("GPU memory"), c_text), 80, "%.1f GB", rh.gpu_bytes / 1073741824.0);

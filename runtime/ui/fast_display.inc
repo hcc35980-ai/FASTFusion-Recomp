@@ -4,16 +4,18 @@ namespace FusionDisplay {
 static const char *const k_present[] = {"Auto", "FIFO (VSync)", "Mailbox", "Immediate"};
 static const char *present_help = "FIFO waits for refresh. Mailbox shows the newest frame. Immediate can tear. Unsupported modes and frame generation use FIFO.";
 #endif
+static const int resolution_modes[] = {RES_MATCH, RES_Q85, RES_Q75, RES_TWO_THIRDS, RES_Q50, RES_Q25, 2};
+static constexpr int resolution_count = sizeof resolution_modes / sizeof resolution_modes[0];
 static int res_get() {
     if (g_settings.res_auto) return 0;
-    switch (g_settings.res_mode) { case RES_Q75: return 2; case RES_Q50: return 3; case RES_Q25: return 4; case 2: return 5; default: return 1; }
+    for (int i = 1; i < resolution_count; ++i) if (g_settings.res_mode == resolution_modes[i]) return i;
+    return 0;
 }
 static void res_set(int i) {
-    static const int modes[] = {RES_MATCH, RES_MATCH, RES_Q75, RES_Q50, RES_Q25, 2};
-    g_settings.res_auto = i == 0;
+    if (i < 0 || i >= resolution_count) return;
+    g_settings.res_auto = false;
     g_settings.dyn_res = false;
-    g_settings.res_mode = i == 0 ? g_default_res_mode : modes[i];
-    if (i == 0 && g_settings.res_mode == RES_DYNAMIC) g_settings.res_mode = RES_MATCH;
+    g_settings.res_mode = resolution_modes[i];
 }
 static int ups_get() { return g_settings.upscaler_auto ? 0 : g_settings.upscaler == UPSCALE_FSR1 ? 2 : 1; }
 static void ups_set(int i) {
@@ -27,11 +29,14 @@ static void overlay_set(int i) {
     g_settings.show_fps = i ? g_settings.fps_corner : FPS_OFF;
     g_settings.fps_advanced = i == 2;
 }
-const char *const k_res[] = {"Auto", "Match display", "75%", "50%", "25%", "2x supersampling"};
+const char *const k_res[] = {"Match window", "85%", "75%", "Two thirds", "50%", "25%", "2x supersampling"};
 const char *const k_ups[] = {"Auto", "Bilinear", "AMD FSR 1"};
 const char *const k_overlay[] = {"Off", "Frame rate", "Detailed"};
-static const char *const k_rates[] = {"Display refresh", "60 FPS", "50 FPS", "45 FPS", "40 FPS", "30 FPS"};
-static const int k_caps[] = {0, 0, 50, 45, 40, 30};
+static const char *const k_rates[] = {"Display refresh", "60 FPS", "50 FPS", "48 FPS", "45 FPS", "40 FPS", "36 FPS", "30 FPS"};
+static const int k_caps[] = {0, 0, 50, 48, 45, 40, 36, 30};
+static constexpr int rate_count = sizeof k_caps / sizeof k_caps[0];
+static_assert(sizeof k_rates / sizeof k_rates[0] == rate_count, "frame rate labels");
+static_assert(sizeof k_res / sizeof k_res[0] == resolution_count, "resolution labels");
 static const char *const k_modes[] = {"Quality", "Pure", "Performance"};
 static const char *const k_look[] = {"Default", "Vivid", "Racing", "Realistic", "Cinematic"};
 static const char *const k_aspects[] = {"Fill screen", "Original 16:9"};
@@ -42,10 +47,11 @@ static const char *const mode_help = "Quality balances sharpness and speed. Pure
 static const char *const drive_help = "Semi holds the throttle after three seconds. Brake or press Accelerate again to release it. Full accelerates throughout the race. You still steer.";
 static int rate_get() {
     if (g_settings.frame_interp) return 0;
-    for (int i = 2; i < 6; i++) if (g_settings.fusion_fps_cap == k_caps[i]) return i;
+    for (int i = 2; i < rate_count; i++) if (g_settings.fusion_fps_cap == k_caps[i]) return i;
     return 1;
 }
 static void rate_set(int i) {
+    if (i < 0 || i >= rate_count) return;
     g_settings.frame_interp = i == 0;
     g_settings.fusion_fps_cap = k_caps[i];
 }

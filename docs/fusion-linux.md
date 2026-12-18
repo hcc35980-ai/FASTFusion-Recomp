@@ -23,7 +23,25 @@ A fresh profile uses Performance mode with `Play-Deck.sh` or when Steam supplies
 
 ## Frame rate and controls
 
-Open **Settings > Display > Frame rate** in the launcher or the in-game menu. **60 FPS** is the default. **Display refresh** uses frame generation on faster screens, including 90 Hz. This increases graphics load and can show artifacts. Race simulation still targets 60 updates a second. For a lower power target select **30**, **40**, **45** or **50 FPS**. Match the screen refresh to the cap or a multiple of it when possible. A machine overloaded even at the lower cap can still stutter.
+Open **Settings > Display > Frame rate** in the launcher or the in-game menu. **60 FPS** is the default. **Display refresh** uses frame generation on faster screens, including 90 Hz. This increases graphics load and can show artifacts. Race simulation still targets 60 updates a second. For a lower power target select **30**, **36**, **40**, **45**, **48** or **50 FPS**. Match the screen refresh to the cap or a multiple of it when possible. A machine overloaded even at the lower cap can still stutter.
+
+### Finding a comfortable setting
+
+**Display > Internal resolution** defaults to **Match window**. The launcher and in-game menu use the same setting. A 1280 x 800 game window with Fill screen uses a 1280 x 800 target, or 960 x 600 at 75%. Original aspect fits 1280 x 720 in that window. The target follows window size without a 1080p minimum. Graphics mode controls game effects separately. The renderer preserves proportions when limiting targets to 3840 x 2160.
+
+Start with a cap that divides evenly into your refresh rate. For example, try 45 FPS on a 90 Hz screen or 48 FPS on a 144 Hz screen. Keep one limiter active while comparing settings.
+
+Use **Display > Performance overlay > Detailed** to compare the scaling input with the window size. With a 3840 × 2160 window, **85%** targets 3264 × 1836, **75%** targets 2880 × 1620 and **Two thirds** targets 2560 × 1440. These sizes describe the visible image entering the final scaling pass. Individual effects and the 3D scene can use different resolutions.
+
+The overlay reports the active Vulkan presentation mode and the 95th percentile of up to 120 recent game frame times. A value of 18 ms means at least 95% of those frames finished within 18 ms. For 60 FPS aim for 16.7 ms, for 45 FPS aim for 22.2 ms. Generated frames do not count toward this measurement.
+
+### Comparing builds on real hardware
+
+1. Use the same physical GPU, driver, refresh rate and power profile for both builds. On Steam Deck, keep the same TDP and use Gaming Mode for both runs. Disable frame generation and any second limiter.
+2. Set the same output, visible render size, aspect ratio, effects and presentation mode. Start at 1280 x 800 on a handheld or 1920 x 1080 on desktop, then repeat at 75%. Check the actual render size, since preset names can differ.
+3. Use the same ship and Time Attack course. Record the first lap separately to catch shader compilation, then run three warm laps. Alternate the order of the builds. Include a busy race with opponents as a separate test.
+4. Compare the median of the three runs using the same frame-time recorder for both games. Report average FPS, 95th and 99th percentile frame times, drops over 33 ms, race clock drift and any visual differences. A 60 FPS average can hide frequent stalls. The in-game overlay is a rolling sample and cannot summarize a full lap.
+5. For a Deck result, test suspend, resume and controller reconnection too. Label software-rendering or virtual-machine results separately from native GPU measurements.
 
 ### Troubleshooting uneven frames
 

@@ -90,6 +90,10 @@ Android and Linux-Experimental remain at 1.0.0. Existing Android game packs from
 > [!WARNING]
 > **Known issues** include [Tempesta collisions on NVIDIA](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/17), [an intermittent title-screen crash](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/23), [SDR brightness](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/11) and [setup under Proton](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues/16). Some effects can be missing during the transition to the standings. [Report a problem](https://github.com/hcc35980-ai/FASTFusion-Recomp/issues) with your GPU, driver, mode and a log from the affected run. Remove personal paths before posting.
 
+## Desktop testing branch
+
+The [Linux and Windows test branch](https://github.com/hcc35980-ai/FASTFusion-Recomp/tree/qa/linux-presentation) uses **Match window** by default, including 1280 x 800 on handhelds. It adds **85%** and **Two thirds** rendering, **36** and **48 FPS** caps, and a more efficient FSR 1 pass for cropped images. Under **Display → Performance overlay → Detailed**, compare the scaling input with the window size and check the 95th percentile frame time. Linux also shows the active [Vulkan presentation mode](docs/fusion-linux.md#troubleshooting-uneven-frames). These changes are pending release.
+
 ## More PC options
 
 - **Display** offers Quality, Pure and Performance presets, internal resolution, SMAA and a performance overlay. Choose **Fill screen** or keep **Original 16:9** with side bars on a wider display.

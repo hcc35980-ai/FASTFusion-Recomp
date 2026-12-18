@@ -17,7 +17,8 @@ void output_scale(double dw, double dh, bool reshape_allowed, double now, double
 // The render scale the settings give a dw x dh window, without a frame (the start screen; Dynamic: its top)
 void output_scale_estimate(double dw, double dh, bool reshape_allowed, double *sx, double *sy);
 void output_scale_fusion_start(int mode);
-double output_scale_fusion_k(void);       // that factor as applied (1 on an integrated GPU or another game)
+void output_scale_fusion_preview(int w, int h, bool fill, int *rw, int *rh);
+double output_scale_fusion_k(void);       // that factor as applied (1 for another game)
 double output_scale_fusion_mode_k(void);  // FAST Fusion: its 3D view's scale-up to the screen, by its graphics mode
 double output_scale_dynamic_factor(void);
 // Dynamic resolution for the frame pacer (pace.c "Resolution first"): 0 off (a fixed resolution, or pinned for a test),
@@ -25,6 +26,7 @@ double output_scale_dynamic_factor(void);
 // 2 on and above it (a step down is still possible)
 int output_scale_dynamic_state(void);
 // The size the game's frames are drawn at now (pixels: the render scale x 1920x1080); the FPS counter shows it with Dynamic
+void output_scale_note_view(int w, int h);
 void output_scale_render_size(int *w, int *h);
 double output_scale_dynamic_hold_fps(void);
 // The device's thermal state (metal.m: NSProcessInfo, at start and at every change): 0 nominal, 1 fair, 2 serious, 3

@@ -1101,6 +1101,13 @@ static bool sc_interp;  // (the swapchain was made for Frame Generation: FIFO; t
 static VkPresentModeKHR sc_mode;  // (the swapchain's present mode)
 #if defined(__linux__) && !defined(__ANDROID__)
 static int sc_preference;
+const char *fusion_active_presentation(void) {
+    switch (sc_mode) {
+        case VK_PRESENT_MODE_IMMEDIATE_KHR: return "Immediate";
+        case VK_PRESENT_MODE_MAILBOX_KHR: return "Mailbox";
+        default: return "FIFO";
+    }
+}
 #endif
 static VkPresentModeKHR present_mode(void) {
     // MAILBOX by default: the game paces itself (vi.c's emulated 60 Hz vsync), and with FIFO every submission

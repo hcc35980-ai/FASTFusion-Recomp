@@ -76,7 +76,8 @@ float S = 1;         // layout scale: 1 at 1080 lines
 std::string g_hint;  // the hovered row's description (bottom bar)
 std::string g_root;
 long long g_cache_bytes = -1;
-const int k_win_dims[7][2] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800}, {3840, 2160}, {5120, 2880}};
+const int k_win_dims[][2] = {{1280, 720}, {1280, 800}, {1600, 900}, {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {2560, 1600}, {3200, 1800}, {3440, 1440}, {3840, 2160}, {5120, 1440}, {5120, 2880}};
+constexpr int win_count = sizeof k_win_dims / sizeof k_win_dims[0];
 std::string g_display = "Unknown";  // this PC's display, e.g. "1920 x 1080, 60 Hz"
 int g_disp_w, g_disp_h;  // (its size in pixels: the Display page's picture advice)
 
@@ -91,7 +92,10 @@ void display_defaults(SDL_Window *win) {
     g_disp_w = m->w, g_disp_h = m->h;
     if (g_settings.game_w > 0 && g_settings.game_h > 0) return;
     int k = 0;
-    for (int i = 1; i < 7; i++) if (k_win_dims[i][0] < m->w && k_win_dims[i][1] < m->h) k = i;
+    for (int i = 1; i < win_count; i++) {
+        int w = k_win_dims[i][0], h = k_win_dims[i][1];
+        if (w < m->w && h < m->h && w*h > k_win_dims[k][0]*k_win_dims[k][1]) k = i;
+    }
     g_settings.game_w = k_win_dims[k][0], g_settings.game_h = k_win_dims[k][1];
     fprintf(stderr, "[launcher] display %s: default game window %dx%d\n", b, g_settings.game_w, g_settings.game_h);
 }
@@ -515,34 +519,40 @@ void info_row(const char *label, const char *value, ImU32 col = C_TEXT) {
 // ---------------------------------------------------------------- settings <-> rows
 
 static bool g_disp_adv;  // Settings > Display: the ADVANCED rows shown
-// The Display page's one-line advice (user 2026-12-10: "suggest best option"): the size races are drawn at against the
-// size shown, worked out from the settings as output_scale.c does. Full size: no upscaling happens, the upscaler choice
-// does nothing. Smaller: FSR is the one to keep. A window larger than the display: the size that fits.
-static void picture_advice(char *b, size_t n, bool *warn) {
-    *warn = false;
-    if (g_disp_w <= 0 || g_disp_h <= 0) { snprintf(b, n, "-"); return; }
-    int tw = g_disp_w, th = g_disp_h;
-    if (!g_settings.fullscreen && g_settings.game_w > 0) {
-        if (g_settings.game_w > g_disp_w || g_settings.game_h > g_disp_h) {
-            *warn = true;
-            snprintf(b, n, "Too big: pick %d x %d or less", g_disp_w, g_disp_h);
-            return;
-        }
-        tw = g_settings.game_w, th = g_settings.game_h;
+// Use the same window and display budget for the launcher preview and Play.
+static void play_window_size(SDL_Window *win, int &w, int &h) {
+    w = g_settings.game_w > 0 ? g_settings.game_w : 1280;
+    h = g_settings.game_h > 0 ? g_settings.game_h : 720;
+    if (g_settings.remember_window && g_settings.window_w >= 320 && g_settings.window_h >= 180) {
+        w = g_settings.window_w;
+        h = g_settings.window_h;
     }
-    double sx, sy;
-    output_scale_estimate(tw, th, false, &sx, &sy);
-    double k = game_is_fusion() || g_gpu_integrated ? 1.0 : output_scale_fusion_mode_k();  // (output_scale.c mode_height)
-    int bw = g_settings.fusion_mode == 1 ? 1920 : g_settings.fusion_mode == 2 ? 960 : 1120;  // (the mode's own 3D view)
-    int rw = (int)(bw * sx * k + 0.5), rh = (int)(bw * 9 / 16 * sy * k + 0.5);
-    if (rh >= th - 2)
-        snprintf(b, n, rh > th + 2 ? "Above %d x %d: sharpest, heavier" : "Full %d x %d, no upscaling", tw, th);
-    else if (ups_get() == 1) *warn = true, snprintf(b, n, "%d x %d, upscaled: pick AMD FSR", rw, rh);
-    else snprintf(b, n, "%d x %d, FSR up to %d x %d", rw, rh, tw, th);
+    SDL_Rect ub;
+    if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(win), &ub)) {
+        int bt = 0, bl = 0, bb = 0, br = 0;
+        SDL_GetWindowBordersSize(win, &bt, &bl, &bb, &br);
+        double k = fmin((ub.w - bl - br) / (double)w, (ub.h - bt - bb) / (double)h);
+        if (k > 0 && k < 1) { w = (int)(w * k); h = (int)(h * k); }
+    }
+}
+
+static void picture_advice(SDL_Window *win, char *b, size_t n) {
+    int tw = g_disp_w, th = g_disp_h, rw, rh;
+    if (!g_settings.fullscreen) play_window_size(win, tw, th);
+    if (tw <= 0 || th <= 0) { snprintf(b, n, "-"); return; }
+    bool fill = g_settings.aspect == ASPECT_UNLOCKED;
+    output_scale_fusion_preview(tw, th, fill, &rw, &rh);
+    if (!fill) {
+        double fit = fmin(tw / 1920.0, th / 1080.0);
+        tw = (int)lround(1920 * fit);
+        th = (int)lround(1080 * fit);
+    }
+    if (rw == tw && rh == th) snprintf(b, n, "%d x %d (native)", rw, rh);
+    else snprintf(b, n, "%d x %d to %d x %d", rw, rh, tw, th);
 }
 void rows_resolution() {
     int i = res_get();
-    if (combo("Internal resolution", "The size the game is rendered at. 100% is at least the game's native 1080p; lower is faster and softer.", &i, k_res, 6)) res_set(i);
+    if (combo("Internal resolution", "Follow the game window or select a percentage. Render targets are limited to 3840 x 2160.", &i, k_res, resolution_count)) res_set(i);
     i = ups_get();
     if (combo("Upscaler", "How a lower internal resolution is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
 }
@@ -706,6 +716,7 @@ void reset_page(int page, SDL_Window *win) {
 #endif
         g_settings.aspect = d->aspect, g_settings.fusion_mode = d->fusion_mode;
         g_settings.fullscreen = d->fullscreen, g_settings.pause_unfocused = d->pause_unfocused, g_settings.remember_window = d->remember_window, g_settings.game_w = g_settings.game_h = 0, display_defaults(win);
+        g_settings.window_w = g_settings.game_w, g_settings.window_h = g_settings.game_h;
         // fallthrough (resolution, anti-aliasing and the overlay are on the Display page too)
     case P_PLAY:
         if (page == P_PLAY) g_settings.unlimited_boost = d->unlimited_boost;
@@ -823,20 +834,21 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         // The everyday rows; the rest under ADVANCED, folded away until asked for (user 2026-12-10)
         section("SCREEN");
         // the game's window, from PLAY on (this launcher keeps its own size); not past the screen's
-        static const char *const sizes[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440", "3200 x 1800", "3840 x 2160 (4K)", "5120 x 2880 (5K)"};
+        static const char *const sizes[] = {"1280 x 720", "1280 x 800", "1600 x 900", "1920 x 1080", "1920 x 1200", "2560 x 1080", "2560 x 1440", "2560 x 1600", "3200 x 1800", "3440 x 1440", "3840 x 2160 (4K)", "5120 x 1440", "5120 x 2880 (5K)"};
+        static_assert(sizeof sizes / sizeof sizes[0] == win_count);
         const int (*dims)[2] = k_win_dims;
         info_row("Your display", g_display.c_str());
         row_fullscreen(win);
         i = 0;
-        for (int k = 0; k < 7; k++) if (dims[k][0] == g_settings.game_w && dims[k][1] == g_settings.game_h) i = k;
-        if (combo("Window size", "Applies when Fullscreen is off. Fullscreen uses the display size.", &i, sizes, 7))
+        for (int k = 0; k < win_count; k++) if (dims[k][0] == g_settings.game_w && dims[k][1] == g_settings.game_h) i = k;
+        if (combo("Window size", "Applies when Fullscreen is off. Fullscreen uses the display size.", &i, sizes, win_count))
             g_settings.game_w = dims[i][0], g_settings.game_h = dims[i][1], g_settings.window_w = dims[i][0], g_settings.window_h = dims[i][1];
         i = g_settings.aspect == ASPECT_ORIGINAL;
         if (combo("Aspect ratio", "Choose how to use the extra space on a wide display.", &i, k_aspects, 2))
             g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
         section("PERFORMANCE");
         i = rate_get();
-        if (combo("Frame rate", rate_help, &i, k_rates, 6)) rate_set(i);
+        if (combo("Frame rate", rate_help, &i, k_rates, rate_count)) rate_set(i);
 #if defined(__linux__) && !defined(__ANDROID__)
         combo("Presentation", present_help, &g_settings.fusion_present, k_present, 4);
 #endif
@@ -900,12 +912,11 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
         section("GRAPHICS");
         combo("Graphics mode", mode_help, &g_settings.fusion_mode, k_modes, 3);
         i = res_get();
-        if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, 6)) res_set(i);
+        if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, resolution_count)) res_set(i);
         {
             char adv[160];
-            bool warn;
-            picture_advice(adv, sizeof adv, &warn);
-            info_row("Picture", adv, warn ? C_ACC : C_TEXT);
+            picture_advice(win, adv, sizeof adv);
+            info_row("Render target", adv, C_TEXT);
         }
         i = ups_get();
         if (combo("Upscaler", "How the game's picture is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
@@ -1155,16 +1166,25 @@ extern "C" int fast_prepare(const char *game, const char *keys) {
     return 0;
 }
 
+// The window normally reads settings on first initialization. Load them
+// before normalizing legacy Fusion settings, including on --direct startup.
+static void load_fusion_display() {
+    settings_load();
+    res_set(res_get());
+}
+
 extern "C" const char *fast_direct_root(const char *root) {
     std::string saved;
     game_path_load(&saved, &g_keys);
     g_root = slashes(root ? root : "");
     check_game();
     if (g_game_state != G_OK && !saved.empty()) g_root = saved, check_game();
+    if (g_game_state == G_OK && g_code_ready) load_fusion_display();
     return g_game_state == G_OK && g_code_ready ? g_root.c_str() : NULL;  // (no game code yet: the start screen builds it)
 }
 
 extern "C" const char *fast_launcher_run(const char *root) {
+    load_fusion_display();
     output_scale_fusion_start(-1); // Preview the pending mode when returning from a race.
     gamebuild_tidy();  // (an unpacked builder left over, or an older release's builder folders after an update)
     {   // the folder chosen before, else the one given on the command line
@@ -1494,18 +1514,8 @@ extern "C" const char *fast_launcher_run(const char *root) {
     SDL_SetWindowResizable(win, true);
     g_window_remember_hold = false;
     if (!getenv("LARECOMP_WINDOW")) {
-        int gw = g_settings.game_w > 0 ? g_settings.game_w : 1280, gh = g_settings.game_h > 0 ? g_settings.game_h : 720;
-        if (g_settings.remember_window && g_settings.window_w >= 320 && g_settings.window_h >= 180) gw = g_settings.window_w, gh = g_settings.window_h;
-        SDL_Rect ub;
-        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(win), &ub)) {
-            int bt = 0, bl = 0, bb = 0, br = 0;
-            SDL_GetWindowBordersSize(win, &bt, &bl, &bb, &br);
-            int mw = ub.w - bl - br, mh = ub.h - bt - bb;
-            if (gw > mw || gh > mh) {  // (larger than the screen: the largest 16:9 that fits)
-                float k = fminf((float)mw / gw, (float)mh / gh);
-                gw = (int)(gw * k), gh = (int)(gh * k);
-            }
-        }
+        int gw, gh;
+        play_window_size(win, gw, gh);
         fprintf(stderr, "[launcher] game window %dx%d\n", gw, gh);
         // a dark LOADING picture before and after the window changes, so the start screen is never seen stretched to
         // the game's size or to the whole screen (user 2026-12-08)

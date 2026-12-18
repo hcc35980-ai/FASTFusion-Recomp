@@ -1,6 +1,8 @@
 // Output resolution, shared by the Metal and Vulkan backends (each calls output_scale() once per presented frame).
 // Render targets the game sizes for the Switch's 1920x1080 screen are allocated at (sx, sy) times their size; the
 // image is then drawn into (vx, vy, vw, vh) of the window. Video tab "Resolution" (g_settings.res_mode):
+// FAST Fusion uses window-relative sizes for all presets, including supersampling.
+// The other games retain the following settings.
 //   Match display  render at the window's own pixel size (default)
 //   1x .. 4x       N times the Switch's docked image: 1080 lines x N (wide windows keep their shape: 32:9 at 2x =
 //                  7680 x 2160); capped to the GPU's 16384-pixel texture limit. 1x on an integrated GPU: 720 lines,
@@ -1088,6 +1090,11 @@ double output_scale_dynamic_factor(void) { return g_dyn; }
 static bool g_dyn_active;  // (Dynamic is the resolution in use: output_scale, not pinned)
 int output_scale_dynamic_state(void) { return !g_dyn_active ? 0 : at_floor() || g_hold_dt > 0 ? 1 : 2; }
 static volatile int g_render_w, g_render_h;  // (the last frame's render size: the FPS counter's, menu.mm)
+// Fusion uses oversized backing textures. Report the visible input to the
+// final scaling pass, before sharpening and before the overlay is drawn.
+void output_scale_note_view(int w, int h) {
+    if (w > 0 && h > 0) { g_render_w = w; g_render_h = h; }
+}
 void output_scale_render_size(int *w, int *h) { *w = g_render_w, *h = g_render_h; }
 double output_scale_dynamic_hold_fps(void) { return g_hold_dt > 0 ? 1000 / g_hold_dt : 0; }
 
@@ -1192,50 +1199,65 @@ double output_scale_fusion_mode_k(void) { return 1920.0 / fusion_width(); }
 // The factor mode_height applied on top of the chosen size (1: none): the frame's scale over it is the chosen size's
 double output_scale_fusion_k(void) {
     extern bool game_is_fusion(void);
-    return game_is_fusion() && !g_gpu_integrated ? output_scale_fusion_mode_k() : 1.0;
+    return game_is_fusion() ? output_scale_fusion_mode_k() : 1.0;
 }
-static double mode_height(int mode, double dw, double dh, bool reshape, double fit) {
-    extern bool game_is_fusion(void);
-    if (mode >= 1 && mode <= 8) {
-        if (mode == 1 && g_gpu_integrated) return 720 / 1080.0;
-        // FAST Fusion: the same factor for its race view as Match display below, so 2x is twice the 100% picture and not
-        // less than it (Quality's 1120x630 race at 2x was 2240x1260, under a 1440p screen's 2560x1440 at 100%); the
-        // menus' 1080p and anything over 3840x2160 stay held to 4K by textures.c tex_cap
-        if (!game_is_fusion() || g_gpu_integrated) return mode;
-        // ...but no further than the race view reaching 3840x2160 itself: past that tex_cap shrank its full-size targets
-        // and left the half-size ones, out of step (straight-edged dark streaks over the track at 2x on a 3440x1440
-        // screen: user 2026-12-12). The view's own width by the mode, on the window's shape when the picture is reshaped
-        double base = fusion_width();
-        double shape = reshape && dh > 0 ? (dw / dh) / (16.0 / 9.0) : 1.0;
-        double hmax = fmin(3840.0 / (base * fmax(shape, 1.0)), 2160.0 / (base * 9.0 / 16.0));
-        return fmin(mode * output_scale_fusion_mode_k(), fmax(hmax, 1.0));
+
+static double resolution_share(int mode) {
+    switch (mode) {
+        case RES_Q85: return 0.85;
+        case RES_Q75: return 0.75;
+        case RES_TWO_THIRDS: return 2.0 / 3.0;
+        case RES_Q50: return 0.5;
+        case RES_Q25: return 0.25;
+        default: return 1.0;
     }
-    double h = reshape ? dh / 1080.0 : fit;  // Match display
-    // FAST RMX: never under the game's own 1080 lines (a 720p window rendered 1280x720, with its half-size motion blur
-    // and reflection buffers at 640x360 - smudged); a smaller window shows the 1080p image scaled down
-    extern bool game_is_las(void);
+}
+
+// One display-relative budget for launcher preview and game. The graphics
+// preset changes the guest's base dimensions, never the requested pixel count.
+// Limit both axes together before allocating any full or half-sized targets.
+static double fusion_target(int mode, double height, double shape) {
+    double share = mode >= 2 && mode <= 8 ? mode : resolution_share(mode);
+    return fmin(height * share, 2.0 / fmax(1.0, shape));
+}
+
+void output_scale_fusion_preview(int w, int h, bool fill, int *rw, int *rh) {
+    if (w <= 0 || h <= 0) { *rw = *rh = 0; return; }
+    double shape = (w / (double)h) / (16.0 / 9.0);
+    bool wide = fill && fabs(shape - 1.0) > 0.005;
+    if (!wide) shape = 1;
+    double height = wide ? h / 1080.0 : fmin(w / 1920.0, h / 1080.0);
+    double target = fmax(0.1 / output_scale_fusion_mode_k(), fusion_target(g_settings.res_mode, height, shape));
+    *rw = (int)lround(1920 * target * shape);
+    *rh = (int)lround(1080 * target);
+}
+
+static double mode_height(int mode, double dw, double dh, bool reshape, double fit) {
+    extern bool game_is_fusion(void), game_is_las(void);
+    double h = reshape ? dh / 1080.0 : fit;
+    if (game_is_fusion()) {
+        double shape = reshape ? (dw / dh) / (16.0 / 9.0) : 1.0;
+        return fusion_target(mode, h, shape) * output_scale_fusion_mode_k();
+    }
+    if (mode >= 1 && mode <= 8)
+        return mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
     if (!game_is_las() && h < 1.0) h = 1.0;
-    // FAST Fusion on a dedicated GPU: its races draw the 3D view at 1120x630 for a 3x DLSS, so Match display gave a
-    // 1493x840 race on a 1440p screen, stretched to it - soft as 720p, and the shadows' and AO's patterns enlarged with
-    // it (user 2026-12-10). The 3D view at the display's size instead (1920 / 1120 more): 2560x1440 there, 60 fps on an
-    // RX 9070 XT; the menus' 1080p image is supersampled, and textures.c tex_cap holds every target to 3840x2160.
-    // The 3D view's own size by the game's mode (the launcher's Graphics mode, written to the save at PLAY): Quality
-    // 1120x630, Performance 960x540 (both for its DLSS), Pure the whole 1920x1080 (no DLSS: nothing to add).
-    if (game_is_fusion() && !g_gpu_integrated) h *= output_scale_fusion_mode_k();
-    // (FAST Fusion was held at 2x or more here: its 3D image is a part of its 1920x1080 screen - 960x540 in Performance,
-    // up to 1280x720 in Ultra Quality - upscaled by the console's DLSS. With FSR in its place the game's own sizes do:
-    // Match display on a 1440p screen draws Performance's 3D image at 1280x720 and FSR takes it to 2560x1440, and a
-    // bigger size, supersampled, is the 2x / 3x modes; textures.c tex_cap keeps the game's 4K targets at that size.)
-    if (mode == RES_Q75) h *= 0.75;
-    else if (mode == RES_Q25) h *= 0.25;
-    else if (mode == RES_Q50) h *= 0.5;
-    return h;
+    return h * resolution_share(mode);
 }
 
 // The allocation scale for render height h and shape, capped to the GPU's texture limit
 static void alloc_scale(double h, double shape, double *ax, double *ay) {
     h = fmax(h, 0.1);  // (.25x of a small window)
     *ax = h * shape, *ay = h;
+    // Round the visible Fusion view before allocating its double-size backing
+    // texture. Fractional thirds otherwise give an odd width or height and
+    // force the upscaler to process the entire uncropped image.
+    extern bool game_is_fusion(void);
+    if (game_is_fusion()) {
+        double w = fusion_width(), y = w * 9.0 / 16.0;
+        *ax = round(*ax * w) / w;
+        *ay = round(*ay * y) / y;
+    }
     double cap = fmin(MAX_TEX / (1920.0 * *ax), MAX_TEX / (1080.0 * *ay));
     if (cap < 1.0) { *ax *= cap; *ay *= cap; }
 }
