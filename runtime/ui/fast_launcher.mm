@@ -101,10 +101,11 @@ void display_defaults(SDL_Window *win) {
     const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(win));
     if (!m || m->w <= 0) return;
     char b[64];
-    if (m->refresh_rate > 0) snprintf(b, sizeof b, "%d x %d, %d Hz", m->w, m->h, (int)(m->refresh_rate + 0.5f));
-    else snprintf(b, sizeof b, "%d x %d", m->w, m->h);
+    g_disp_w = (int)lround(m->w * m->pixel_density);
+    g_disp_h = (int)lround(m->h * m->pixel_density);
+    if (m->refresh_rate > 0) snprintf(b, sizeof b, "%d x %d, %d Hz", g_disp_w, g_disp_h, (int)(m->refresh_rate + 0.5f));
+    else snprintf(b, sizeof b, "%d x %d", g_disp_w, g_disp_h);
     g_display = b;
-    g_disp_w = m->w, g_disp_h = m->h;
     if (g_settings.game_w > 0 && g_settings.game_h > 0) return;
     int k = 0;
     for (int i = 1; i < win_count; i++) {
@@ -556,7 +557,12 @@ static void play_window_size(SDL_Window *win, int &w, int &h) {
 
 static void picture_advice(SDL_Window *win, char *b, size_t n) {
     int tw = g_disp_w, th = g_disp_h, rw, rh;
-    if (!g_settings.fullscreen) play_window_size(win, tw, th);
+    if (!g_settings.fullscreen) {
+        play_window_size(win, tw, th);
+        float density = std::max(1.0f, SDL_GetWindowPixelDensity(win));
+        tw = (int)lround(tw * density);
+        th = (int)lround(th * density);
+    }
     if (tw <= 0 || th <= 0) { snprintf(b, n, "-"); return; }
     bool fill = g_settings.aspect == ASPECT_UNLOCKED;
     output_scale_fusion_preview(tw, th, fill, &rw, &rh);

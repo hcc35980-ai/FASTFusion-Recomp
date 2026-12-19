@@ -43,13 +43,13 @@ jobs:
       - name: Build the Opus decoder
         run: bash tools/mac_opus.sh
       - name: Compile native runtime and Metal launcher
-        run: make -j3 -k IOSEXPORT=0 MACOS_MIN=15.0 B=build/mac15 DEPS="$PWD/build/deps" build/mac15/lasrecomp
+        run: make -j3 -k MACOS_MIN=15.0 B=build/mac15 DEPS="$PWD/build/deps" build/mac15/lasrecomp
       - name: Freeze the compiler front end and package the test app
         run: |
           build/deps/python/bin/python3.12 -m venv build/mac-tools
           build/mac-tools/bin/python -m pip install pyinstaller==6.22.3 capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5
           build/mac-tools/bin/python -m PyInstaller --noconfirm --clean --log-level WARN --distpath build/helper --workpath build/pyinstaller tools/lasgen.spec
-          make IOSEXPORT=0 app
+          make app
       - name: Check arm64, signature, helpers and empty setup
         run: |
           app="$PWD/build/FAST Fusion.app"
@@ -64,6 +64,7 @@ jobs:
           mkdir -p "$LARECOMP_DATA_ROOT"
           status=0
           "$exe" --prepare --game="$RUNNER_TEMP/no-game" > "$RUNNER_TEMP/test.log" 2>&1 || status=$?
+          if test -f "$LARECOMP_DATA_ROOT/lasrecomp.log"; then cat "$LARECOMP_DATA_ROOT/lasrecomp.log" >> "$RUNNER_TEMP/test.log"; fi
           cat "$RUNNER_TEMP/test.log"
           test "$status" = 2
           grep 'wrong-input game' "$RUNNER_TEMP/test.log"
