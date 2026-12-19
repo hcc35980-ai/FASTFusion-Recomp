@@ -615,7 +615,7 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
         if (!c->glsl) {
             static const char *const ops[] = {"fetch_add", "fetch_min", "fetch_max", NULL, NULL, "fetch_and", "fetch_or", "fetch_xor", "exchange"};
             const char *ty = type && (aop == 1 || aop == 2) ? "int" : "uint";
-            sp(&c->body, "      uint old = 0u; if (ok && (ga & 3ul) == 0ul) old = uint(atomic_%s_explicit((device atomic_%s *)(gmem + ga), %s(%s), memory_order_relaxed));\n",
+            sp(&c->body, "      uint old = 0u; if (ok && (ga & 3ul) == 0ul) old = uint(atomic_%s_explicit((device atomic_%s *)heap_at(ga), %s(%s), memory_order_relaxed));\n",
                 ops[aop], ty, ty, R(AF(32, 40)));
             if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = old;\n", d); }
             sp(&c->body, "    }\n");

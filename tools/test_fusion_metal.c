@@ -11,7 +11,7 @@ static int check(int stage, const char *file, int texture) {
     if (stage == STAGE_COMPUTE) {
         blob[pc++] = 0x73a8; // atomic add
         blob[pc++] = 0;
-        blob[pc++] = 0x7b9bULL | (3ULL << 61); // 2D image store
+        blob[pc++] = 0x7b9bULL | (4ULL << 24) | (3ULL << 61); // 2D image store
         blob[pc++] = 15 << 8;
     }
     if (texture) {
@@ -38,6 +38,13 @@ static int check(int stage, const char *file, int texture) {
 }
 
 int main(void) {
-    return check(STAGE_VERTEX, "triangle.metal", 0) || check(STAGE_FRAGMENT, "sample.metal", 1) ||
+    maxwell_gmem_size = 6ull << 30;
+    // Address zero wraps to the first byte of the sixth segment in this synthetic test.
+    maxwell_gmem_base = 0ull - (5ull << 30);
+    metal_split_heap = true;
+    if (check(STAGE_VERTEX, "triangle.metal", 0) || check(STAGE_COMPUTE, "segments.metal", 0)) return 1;
+    maxwell_gmem_base = 0;
+    metal_split_heap = false;
+    return check(STAGE_FRAGMENT, "sample.metal", 1) ||
            check(STAGE_COMPUTE, "dispatch.metal", 0);
 }

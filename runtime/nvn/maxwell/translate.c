@@ -23,6 +23,7 @@
 #include "shader.h"
 
 uint64_t maxwell_gmem_base, maxwell_gmem_size;
+bool metal_split_heap;
 uint32_t maxwell_gmem_chunk_shift;  // 0: one buffer for the whole heap (GLSL; shader.h)
 bool maxwell_gmem_lazy;
 bool maxwell_gmem_fs_miss;
@@ -1056,8 +1057,8 @@ static void emit_gmem(Ctx *c, const char *addr, int size, int d, bool store) {
     c->info->uses_gmem = true;
     sp(&c->body, "    { ulong ga = %s - 0x%llxul; bool ok = ga < 0x%llxul;\n", addr,
        (unsigned long long)maxwell_gmem_base, (unsigned long long)maxwell_gmem_size);
-    static const char *const ld_small[] = {"uint(gmem[ga])", "uint(int(char(gmem[ga])))",
-                                           "uint(*(device ushort *)(gmem + ga))", "uint(int(*(device short *)(gmem + ga)))"};
+    static const char *const ld_small[] = {"uint((*heap_at(ga)))", "uint(int(char((*heap_at(ga)))))",
+                                           "uint(*(device ushort *)heap_at(ga))", "uint(int(*(device short *)heap_at(ga)))"};
     int nw = size == 5 ? 2 : size >= 6 ? 4 : 1;
     bool lazy_wide = c->glsl && maxwell_gmem_chunk_shift && maxwell_gmem_lazy && nw > 1;  // (one chunk check per access)
     if (c->glsl && (c->stage == STAGE_COMPUTE || maxwell_gmem_mirror)) {
@@ -1162,14 +1163,14 @@ static void emit_gmem(Ctx *c, const char *addr, int size, int d, bool store) {
             if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = ok ? %s : 0u;\n", d, ld_small[size]); }
         } else {
             for (int k = 0; k < nw; k++)
-                if (d != RZ && d + k < RZ) { c->reg_used[d + k] = 1; sp(&c->body, "      r%d = ok ? *(device uint *)(gmem + ga + %du) : 0u;\n", d + k, k * 4); }
+                if (d != RZ && d + k < RZ) { c->reg_used[d + k] = 1; sp(&c->body, "      r%d = ok ? *(device uint *)heap_at(ga + %du) : 0u;\n", d + k, k * 4); }
         }
     } else {
-        if (size == 0 || size == 1) sp(&c->body, "      if (ok) gmem[ga] = uchar(%s);\n", R(d));
-        else if (size == 2 || size == 3) sp(&c->body, "      if (ok) *(device ushort *)(gmem + ga) = ushort(%s);\n", R(d));
+        if (size == 0 || size == 1) sp(&c->body, "      if (ok) (*heap_at(ga)) = uchar(%s);\n", R(d));
+        else if (size == 2 || size == 3) sp(&c->body, "      if (ok) *(device ushort *)heap_at(ga) = ushort(%s);\n", R(d));
         else
             for (int k = 0; k < nw; k++)
-                sp(&c->body, "      if (ok) *(device uint *)(gmem + ga + %du) = %s;\n", k * 4, R(d == RZ ? RZ : d + k));
+                sp(&c->body, "      if (ok) *(device uint *)heap_at(ga + %du) = %s;\n", k * 4, R(d == RZ ? RZ : d + k));
     }
     sp(&c->body, "    }\n");
 }
@@ -3435,7 +3436,17 @@ static ShaderInfo *msl_finish(Ctx *c, const uint8_t *blob, bool any_branch, bool
             args = (Str){0};  // (was a use after free + double free of args.buf)
             fail(c, "cbuf %d clashes with gmem", GMEM_BUFFER_INDEX);
         }
-        sp(&args, ", device uchar *gmem [[buffer(%d)]]", GMEM_BUFFER_INDEX);
+        int slot = GMEM_BUFFER_INDEX;
+        for (int i = 0; i < (metal_split_heap ? 6 : 1); i++) {
+            while (slot >= 0 && (info->cbuf_mask & (1u << slot))) --slot;
+            if (slot < 0) { fail(c, "no Metal bindings left for the guest heap"); break; }
+            info->metal_heap_slots[i] = slot;
+            sp(&args, ", device uchar *heap%d [[buffer(%d)]]", i, slot--);
+        }
+        if (metal_split_heap)
+            sp(&s, "#define heap_at(a) ((((a)>>30)==0 ? heap0 : ((a)>>30)==1 ? heap1 : ((a)>>30)==2 ? heap2 : "
+                   "((a)>>30)==3 ? heap3 : ((a)>>30)==4 ? heap4 : heap5) + ((a)&0x3ffffffful))\n");
+        else sp(&s, "#define heap_at(a) (heap0 + (a))\n");
     }
     if (c->uses_rscale && stage != STAGE_VERTEX) {
         sp(&args, ", constant float4 *rscale [[buffer(18)]]");

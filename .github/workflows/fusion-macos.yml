@@ -105,12 +105,19 @@ jobs:
             echo "::notice::No Metal GPU. Launcher and races require hardware testing."
             exit 0
           fi
+          swift tools/test_fusion_gpu.swift
           export LARECOMP_DATA_ROOT="$RUNNER_TEMP/Launcher"
           mkdir -p "$LARECOMP_DATA_ROOT"
           export LARECOMP_WINDOW=1280x720 LARECOMP_LAUNCHER_SHOT=10 LARECOMP_SHOT_PATH="$RUNNER_TEMP/launcher.png"
           python3 -c 'import subprocess; subprocess.run(["build/FAST Fusion.app/Contents/MacOS/lasrecomp"], check=True, timeout=45)'
           test -s "$LARECOMP_SHOT_PATH"
           sips -g pixelWidth -g pixelHeight "$LARECOMP_SHOT_PATH"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-check
+          path: ${{ runner.temp }}/launcher.png
+          if-no-files-found: ignore
+          retention-days: 5
       - name: Package local benchmark and test guide
         run: |
           folder="build/FAST Fusion Mac Test"

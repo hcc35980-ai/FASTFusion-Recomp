@@ -41,7 +41,9 @@ static SDL_Window *window;
 static atomic_bool ui_ready;
 static id<MTLRenderPipelineState> present_pipe;
 static id<MTLSamplerState> present_sampler;
-id<MTLBuffer> g_guest_buffer;  // wraps the guest heap so GPU addresses map to buffer offsets
+id<MTLBuffer> metal_heap[6];
+uint64_t metal_heap_span;
+extern bool metal_split_heap;
 uint64_t g_guest_buffer_base;
 
 // ================================================================== formats
@@ -875,6 +877,7 @@ static const char *present_src =
     SCREEN_FILTER_SRC("float3")  // (the screen filter: screen_filter.h)
     "  return float4(c, 1.0); }\n";
 
+void backend_guest_memory_reset(void);
 void backend_init(void) {
     while (!atomic_load(&ui_ready)) usleep(1000);
     queue = [dev newCommandQueue];
@@ -891,9 +894,7 @@ void backend_init(void) {
     present_sampler = [dev newSamplerStateWithDescriptor:sd];
     // Wrap the guest heap: memory pools live there, and GPU addresses are guest addresses.
     g_guest_buffer_base = HEAP_BASE;
-    g_guest_buffer = [dev newBufferWithBytesNoCopy:(void *)HEAP_BASE length:HEAP_MAX
-                                           options:MTLResourceStorageModeShared deallocator:nil];
-    if (!g_guest_buffer) FATAL("cannot wrap guest heap in a Metal buffer (max %llu)\n", (uint64_t)dev.maxBufferLength);
+    backend_guest_memory_reset();
     renderer_init(dev);
     if (getenv("LARECOMP_ASPECT_TEST") && g_ga) {  // (g_ga: a game version selected - not on the start screen)  // experiment: widen the game's 16:9 aspect constant
         float *k = (float *)(uintptr_t)GA(ASPECT_LITERAL);
@@ -923,15 +924,21 @@ void backend_reset(void) {
     while (g_reg_n > 0) backend_texture_destroyed(g_reg[g_reg_n - 1]);
     renderer_reset();
     g_last_presented = NULL;
-    g_guest_buffer = nil;
+    for (int i = 0; i < 6; ++i) metal_heap[i] = nil;
     LOG("[metal] reboot: %d textures released (%d left alive, %.0f MB)\n", n, g_tex_live, g_tex_live_bytes / 1048576.0);
 }
 
 void backend_guest_memory_reset(void) {
     if (!queue) return;
-    g_guest_buffer = [dev newBufferWithBytesNoCopy:(void *)HEAP_BASE length:HEAP_MAX
-                                           options:MTLResourceStorageModeShared deallocator:nil];
-    if (!g_guest_buffer) FATAL("cannot wrap guest heap in a Metal buffer\n");
+    // Some Apple GPUs cannot wrap the whole guest address range in a single buffer.
+    metal_split_heap = dev.maxBufferLength < HEAP_MAX || getenv("LARECOMP_METAL_SPLIT_HEAP");
+    metal_heap_span = metal_split_heap ? (1ull << 30) : HEAP_MAX;
+    LOG("[metal] buffer limit %llu MiB, heap segments %d\n", (uint64_t)dev.maxBufferLength >> 20, metal_split_heap ? 6 : 1);
+    for (int i = 0; i < (metal_split_heap ? 6 : 1); ++i) {
+        void *ptr = (void *)(uintptr_t)(HEAP_BASE + i * metal_heap_span);
+        metal_heap[i] = [dev newBufferWithBytesNoCopy:ptr length:metal_heap_span options:MTLResourceStorageModeShared deallocator:nil];
+        if (!metal_heap[i]) FATAL("cannot wrap guest heap segment %d in a Metal buffer\n", i);
+    }
 }
 
 // The window goes black while the game is down (instead of holding its last frame).

@@ -1463,6 +1463,14 @@ static void tape_copy_small(uint64_t addr, uint64_t size) {
     iv_sub_buf = iv_chunk, iv_sub_off = o;  // (the tape binds the copy)
 }
 
+// A binding crossing a segment boundary needs the normal staging copy.
+static id<MTLBuffer> guest_slice(uint64_t addr, uint64_t size, uint64_t *offset) {
+    uint64_t rel = addr - HEAP_BASE;
+    if (rel >= HEAP_MAX || !metal_heap_span) return nil;
+    *offset = rel % metal_heap_span;
+    return size <= metal_heap_span - *offset ? metal_heap[rel / metal_heap_span] : nil;
+}
+
 static void bind_guest(id<MTLRenderCommandEncoder> e, bool vertex_stage, uint64_t addr, uint64_t size, int index) {
     if (addr >= HEAP_BASE && addr + size <= HEAP_BASE + HEAP_MAX && (addr & 3) == 0) {
         bind_note(0, addr, size);  // (LARECOMP_LOG_BINDS: the race detector still reports the rewrites; copied, they are harmless)
@@ -1472,10 +1480,10 @@ static void bind_guest(id<MTLRenderCommandEncoder> e, bool vertex_stage, uint64_
             E_buf(vertex_stage ? 0 : 1, ivb, ivo, index);
             return;
         }
-        if (!dyn_copy(addr, size)) {
+        if ((ivb = guest_slice(addr, size, &ivo)) && !dyn_copy(addr, size)) {
             tape_copy_small(addr, size);
             if (!iv_sub_buf) tape_note_inplace(addr, size);
-            E_buf(vertex_stage ? 0 : 1, g_guest_buffer, addr - HEAP_BASE, index);
+            E_buf(vertex_stage ? 0 : 1, ivb, ivo, index);
             return;
         }
     }
@@ -3112,7 +3120,8 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
         [ce setBuffer:ring offset:off atIndex:k];
     }
     CST("gmem");
-    if (si->uses_gmem) [ce setBuffer:g_guest_buffer offset:0 atIndex:GMEM_BUFFER_INDEX];
+    if (si->uses_gmem) for (int i = 0; i < (metal_split_heap ? 6 : 1); ++i)
+        [ce setBuffer:metal_heap[i] offset:0 atIndex:si->metal_heap_slots[i]];
     CST("textures");
     bool cmapped = si->ntex > MSL_MAX_SAMPLERS;
     __strong id<MTLSamplerState> msmp[64];
@@ -4695,7 +4704,8 @@ static void draw_one(CmdRec *r, bool indexed) {
                 if ((si->ssbo_read & (1u << i)) && st.sbuf[s_][i].addr && g_bound_sbuf[s_][i] == st.sbuf[s_][i].addr)
                     interp_storage(st.sbuf[s_][i].addr, st.sbuf[s_][i].size);
         }
-    if (pr->vi->uses_gmem) E_buf(0, g_guest_buffer, 0, GMEM_BUFFER_INDEX);
+    if (pr->vi->uses_gmem) for (int i = 0; i < (metal_split_heap ? 6 : 1); ++i)
+        E_buf(0, metal_heap[i], 0, pr->vi->metal_heap_slots[i]);
     static id<MTLBuffer> dbgvs;
     bool dbg_this = maxwell_dbg_vs && (const uint8_t *)(uintptr_t)st.program->stages[0].code_addr == maxwell_dbg_vs;
     if (dbg_this) {
@@ -4703,7 +4713,8 @@ static void draw_one(CmdRec *r, bool indexed) {
         memset(dbgvs.contents, 0xff, 2 * 64 * 8 * 16);
         E_buf(0, dbgvs, 0, DBG_VS_BUFFER_INDEX);
     }
-    if (pr->fi->uses_gmem) E_buf(1, g_guest_buffer, 0, GMEM_BUFFER_INDEX);
+    if (pr->fi->uses_gmem) for (int i = 0; i < (metal_split_heap ? 6 : 1); ++i)
+        E_buf(1, metal_heap[i], 0, pr->fi->metal_heap_slots[i]);
     bind_textures(0, pr->vi);
     bind_textures(1, pr->fi);
     extern bool pets_hide_item_cursor(void);  // (the cursor is on the companion card: runtime/hle/pets.c)
@@ -4984,8 +4995,7 @@ static void draw_one(CmdRec *r, bool indexed) {
             id<MTLBuffer> ivb; uint64_t ivo;
             if (in_heap && iv_geometry(iaddr, (uint64_t)count * isz, &ivb, &ivo)) {
                 ib = ivb; ioff = ivo;
-            } else if (in_heap && !dyn_copy(iaddr, (uint64_t)count * isz)) {
-                ib = g_guest_buffer; ioff = iaddr - HEAP_BASE;
+            } else if (in_heap && (ib = guest_slice(iaddr, (uint64_t)count * isz, &ioff)) && !dyn_copy(iaddr, (uint64_t)count * isz)) {
                 tape_copy_small(iaddr, (uint64_t)count * isz);
                 if (!iv_sub_buf) tape_note_inplace(iaddr, (uint64_t)count * isz);
             } else {
@@ -5819,16 +5829,27 @@ static void copy_texture_to_buffer(const TexRefRec *src, uint64_t dst) {
         tape_mute--;
         tex = small;
     }
+    uint64_t destOff = 0, bytes = img * (uint64_t)rg[5];
+    if (!bytes || dst - HEAP_BASE >= HEAP_MAX || bytes > HEAP_MAX - (dst - HEAP_BASE)) return;
+    id<MTLBuffer> target = guest_slice(dst, bytes, &destOff);
+    bool staged = !target;
+    if (staged) {
+        destOff = 0;
+        target = [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        if (!target) return;
+        memcpy(target.contents, (void *)(uintptr_t)dst, bytes);
+    }
     id<MTLBlitCommandEncoder> b = [cb() blitCommandEncoder];
     if (renderer_pixel_format_bytes(tex.pixelFormat, fi->bpb) != fi->bpb) { [b endEncoding]; return; }
     bool array = tex.textureType == MTLTextureType2DArray || tex.textureType == MTLTextureTypeCube;
     for (int z = 0; z < (array ? rg[5] : 1); z++)
         [b copyFromTexture:tex sourceSlice:array ? rg[2] + z : 0 sourceLevel:level
               sourceOrigin:MTLOriginMake(rg[0], rg[1], array ? 0 : rg[2])
-                sourceSize:MTLSizeMake(rg[3], rg[4], array ? 1 : rg[5]) toBuffer:g_guest_buffer
-         destinationOffset:dst - HEAP_BASE + (uint64_t)z * img destinationBytesPerRow:row destinationBytesPerImage:img];
+                sourceSize:MTLSizeMake(rg[3], rg[4], array ? 1 : rg[5]) toBuffer:target
+         destinationOffset:destOff + (uint64_t)z * img destinationBytesPerRow:row destinationBytesPerImage:img];
     [b endEncoding];
     renderer_flush();  // the CPU may read the result right after the fence
+    if (staged) memcpy((void *)(uintptr_t)dst, target.contents, bytes);
 }
 
 static void copy_texture(const TexRefRec *src, const TexRefRec *dst, uint64_t flags) {
