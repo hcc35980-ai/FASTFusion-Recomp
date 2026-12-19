@@ -1,0 +1,44 @@
+name: FAST Fusion Mac test
+on:
+  push:
+    branches: [feature/fusion-macos]
+permissions:
+  contents: read
+jobs:
+  metal:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Apple Silicon environment
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          command -v ninja || brew install ninja
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: |
+            build/deps/lib
+            build/deps/include
+            build/deps/python
+            build/zig
+          key: mac15-arm64-${{ hashFiles('tools/build_deps_macos.sh', 'tools/fetch_zig.sh') }}
+      - name: Build SDL, FFmpeg and fetch the compiler
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          make deps > "$RUNNER_TEMP/deps.log" || { tail -80 "$RUNNER_TEMP/deps.log"; exit 1; }
+          tools/fetch_zig.sh
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            build/deps/lib
+            build/deps/include
+            build/deps/python
+            build/zig
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Compile native runtime and Metal launcher
+        run: make -j3 -k MACOS_MIN=15.0 B=build/mac15 DEPS="$PWD/build/deps" build/mac15/lasrecomp
