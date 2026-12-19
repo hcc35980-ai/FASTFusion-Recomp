@@ -482,10 +482,13 @@ static void create_backend_texture(NvnTexture *t, TexBackend *b) {
         if (d.mipmapLevelCount > m) d.mipmapLevelCount = m;
     }
     if (t->samples > 1) { d.sampleCount = t->samples; d.mipmapLevelCount = 1; }
-    // No ShaderWrite (images are never bound on Metal) and PixelFormatView only for a texture the game views in another
-    // format (backend_texture_view_format): either flag keeps Apple GPUs from compressing the texture losslessly, which
-    // cost 6-11% of the GPU time at 5120x1440 (2026-10-18).
+    // Restrict shader writes to Fusion's storage images and fog/noise volumes.
+    // Declaring this for every target disables lossless compression on Apple GPUs.
     d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget | (t->format_views ? MTLTextureUsagePixelFormatView : 0);
+    extern bool game_is_fusion(void);
+    if (game_is_fusion() && ((t->flags & 4) || t->target == 2) && d.sampleCount == 1 &&
+        !renderer_format_is_depth(t->format) && !(mf.pf >= MTLPixelFormatBC1_RGBA && mf.pf <= MTLPixelFormatBC7_RGBAUnorm_sRGB))
+        d.usage |= MTLTextureUsageShaderWrite;
     b->format_views = t->format_views;
     d.storageMode = MTLStorageModePrivate;
     // Depth stays uncompressed: compressed, the ambient occlusion around walls, trees and furniture disappeared (every

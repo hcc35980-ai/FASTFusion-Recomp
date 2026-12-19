@@ -27,8 +27,27 @@ jobs:
           if xcrun -sdk macosx metal -v; then
             for f in *.metal; do xcrun -sdk macosx metal -c "$f" -o "$f.air"; done
           else
-            echo "::warning::Metal offline compiler unavailable"
+            echo "::error::Metal offline compiler unavailable"
+            exit 1
           fi
+      - name: Verify benchmark filtering and timing
+        run: |
+          bash -n tools/mac_benchmark.command
+          echo "[metal] t=1 frame 1 500 fps max 900ms" > "$RUNNER_TEMP/stats"
+          if bash tools/mac_benchmark.command --summarize "$RUNNER_TEMP/stats"; then exit 1; fi
+          {
+            echo "[race] HUD 0 on at frame 2"
+            echo "[race] HUD 1 on at frame 3"
+            for i in {2..41}; do echo "[metal] t=$i frame 123 57 fps max 22ms"; done
+            echo "[frames] 59.6 updates/s, 57.0 drawn/s"
+            echo "[race] HUD 0 off at frame 5000"
+            echo "[metal] t=42 frame 5000 120 fps max 500ms"
+          } >> "$RUNNER_TEMP/stats"
+          bash tools/mac_benchmark.command --summarize "$RUNNER_TEMP/stats" | tee "$RUNNER_TEMP/report"
+          grep -F "35.0 s in 35 intervals" "$RUNNER_TEMP/report"
+          grep -F "57.0" "$RUNNER_TEMP/report"
+          grep -F "22 ms" "$RUNNER_TEMP/report"
+          grep -F "59.6" "$RUNNER_TEMP/report"
       - uses: actions/cache/restore@v4
         id: deps
         with:
@@ -80,7 +99,29 @@ jobs:
           cat "$RUNNER_TEMP/test.log"
           test "$status" = 2
           grep 'wrong-input game' "$RUNNER_TEMP/test.log"
-          ditto -c -k --keepParent "$app" build/FASTFusion-macOS-arm64-test.zip
+      - name: Probe Metal and test launcher where supported
+        run: |
+          if swift -e 'import Metal; if let gpu = MTLCreateSystemDefaultDevice() { print(gpu.name) } else { print("No Metal GPU") }' | tee "$RUNNER_TEMP/device" | grep -F "No Metal GPU"; then
+            echo "::notice::No Metal GPU. Launcher and races require hardware testing."
+            exit 0
+          fi
+          export LARECOMP_DATA_ROOT="$RUNNER_TEMP/Launcher"
+          mkdir -p "$LARECOMP_DATA_ROOT"
+          export LARECOMP_WINDOW=1280x720 LARECOMP_LAUNCHER_SHOT=10 LARECOMP_SHOT_PATH="$RUNNER_TEMP/launcher.png"
+          python3 -c 'import subprocess; subprocess.run(["build/FAST Fusion.app/Contents/MacOS/lasrecomp"], check=True, timeout=45)'
+          test -s "$LARECOMP_SHOT_PATH"
+          sips -g pixelWidth -g pixelHeight "$LARECOMP_SHOT_PATH"
+      - name: Package local benchmark and test guide
+        run: |
+          folder="build/FAST Fusion Mac Test"
+          mkdir -p "$folder"
+          mv "build/FAST Fusion.app" "$folder/"
+          cp tools/mac_benchmark.command "$folder/Run Benchmark.command"
+          chmod +x "$folder/Run Benchmark.command"
+          cp docs/mac-test.md "$folder/START HERE.md"
+          echo "$GITHUB_SHA" > "$folder/revision.txt"
+          ditto -c -k --keepParent "$folder" build/FASTFusion-macOS-arm64-test.zip
+          shasum -a 256 build/FASTFusion-macOS-arm64-test.zip
       - uses: actions/upload-artifact@v4
         with:
           name: FASTFusion-macOS-arm64-test

@@ -772,6 +772,9 @@ bool flat_button(const char *label, ImVec2 at, ImVec2 size);
 
 // the version of this copy: version.txt beside the program (tools/release_fast.sh writes it)
 const char *fast_version() {
+#ifdef __APPLE__
+    return "Mac test";
+#else
     static char v[40];
     if (!v[0]) {
         char p[1100];
@@ -780,6 +783,7 @@ const char *fast_version() {
         if (!v[0]) snprintf(v, sizeof v, "dev build");
     }
     return v;
+#endif
 }
 
 #include "fast_update.inc"

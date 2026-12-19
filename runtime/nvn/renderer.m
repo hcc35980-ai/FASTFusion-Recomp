@@ -2360,7 +2360,10 @@ static void bind_textures(int stage, ShaderInfo *si) {
         if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
             NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
             if (g_interp_log) e = (NvnTexEntry *)interp_texentry(stage, i, e, sizeof *e);  // (frame interpolation: the frame's entry)
-            if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
+            if (e->tex && st_->is_image) {
+                renderer_mark_gpu_owned(e->tex);
+                tex = view_texture(e->tex, &e->view, e->has_view, true, nil);
+            } else if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
             else if (e->dead_format) nvn_dead_slot_sampled(e, tic);
             if (e->tex && stage == 1) {
                 extern int renderer_texpatch_of(NvnTexture *t);
@@ -2966,7 +2969,7 @@ static CsProg *compute_program(NvnProgram *p) {
     }
     uint32_t local[3];
     for (int i = 0; i < 3; i++) {
-        local[i] = ss->control ? *(const uint32_t *)(ss->control + 0x748 + 4 * i) : 1;
+        local[i] = ss->has_ctl ? *(const uint32_t *)(ss->ctl + 0x58 + 4 * i) : ss->control ? *(const uint32_t *)(ss->control + 0x748 + 4 * i) : 1;
         if (!local[i]) local[i] = 1;
     }
     if (shader_rec_recording()) {
@@ -3040,6 +3043,30 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
         uint64_t off;
         if (k == 0) {
             uint32_t drv[0x500 / 4] = {0};  // tables end at 0x310 + 16 * 16
+            const uint8_t *layout = cs_packed_layout();
+            if (layout) {
+                // Fusion packs its compute arguments according to the stage's control block.
+                drv[0] = gx; drv[1] = gy; drv[2] = gz;
+                size_t pos = 4 + 4 * layout[0];
+                for (int table = 1; table <= 2; ++table) {
+                    for (int i = 0; i < layout[table]; ++i, pos += 4) {
+                        if (i >= 16 || pos + 4 > sizeof drv / 4) continue;
+                        Range r = table == 1 ? st.ubuf[5][i] : st.sbuf[5][i];
+                        drv[pos] = (uint32_t)r.addr;
+                        drv[pos + 1] = (uint32_t)(r.addr >> 32);
+                        drv[pos + 2] = (uint32_t)r.size;
+                    }
+                }
+                const uint64_t *handles[] = {st.tex[5], st.septex[5], st.sepsmp[5], st.img[5]};
+                const int capacities[] = {32, 128, 32, 8};
+                for (int table = 0; table < 4; ++table)
+                    for (int i = 0; i < layout[3 + table]; ++i, pos += 2)
+                        if (i < capacities[table] && pos + 2 <= sizeof drv / 4)
+                            memcpy(drv + pos, &handles[table][i], 8);
+                off = ring_alloc(drv, sizeof drv);
+                [ce setBuffer:ring offset:off atIndex:k];
+                continue;
+            }
             drv[0x200 / 4] = gx; drv[0x204 / 4] = gy; drv[0x208 / 4] = gz;
             for (int i = 0; i < 16; i++) {
                 uint32_t *u = &drv[(0x210 + 16 * i) / 4];
@@ -3099,7 +3126,10 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
         tex_sc[0][i][0] = tex_sc[0][i][1] = 1;
         if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
             NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
-            if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
+            if (e->tex && st_->is_image) {
+                renderer_mark_gpu_owned(e->tex);
+                tex = view_texture(e->tex, &e->view, e->has_view, true, nil);
+            } else if (e->tex) tex = sampled_texture(e->tex, &e->view, e->has_view, st_->type);
             else if (e->dead_format) nvn_dead_slot_sampled(e, tic);
             if (e->tex && i < 64) { renderer_texture_scale(e->tex, &tex_sc[0][i][0], &tex_sc[0][i][1]); renderer_texture_fraction(e->tex, &tex_fr[0][i][0], &tex_fr[0][i][1]); }
             for (int k = 0; k < nfeedback; k++)
