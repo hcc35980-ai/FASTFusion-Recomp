@@ -4,7 +4,7 @@
 // 0x30-byte NVN header: the shader program header is at 0 (same layout: output map at 0x48), code at 0x80, the
 // compiler's constants (jump tables: c[1]) after the code at the offset the control section gives (objects.c).
 // What the instructions mean is the same machine model as Maxwell's (registers, predicates, attribute addresses,
-// texture handles in c[2]), so the output goes through the same helpers and glsl_finish. Vulkan GLSL only.
+// texture handles in c[2]), so the output goes through the same helpers and the Metal or Vulkan stage emitter.
 // Field positions: recomp notes sm70_isa.md (from Mesa's NAK encoder) + what FAST Fusion's shaders show
 // (FSEL 0x008, I2FP 0x045, BRX 0x949, CS2R of register 255 as "zero", texture arguments in pairs with bit 60).
 typedef struct { uint64_t lo, hi; } AW;
@@ -215,6 +215,34 @@ static int amp_sep_slot(Ctx *c, int tex, int smp, int type, bool dc, bool array)
 // textures a compute shader has, joined with a separate sampler. Which one is only known when it runs: the handle is
 // compared with each separate texture's (the driver constants hold them, maxwell_cs_layout says where), and each
 // is a sampler of its own here.
+static void amp_sample(Ctx *c, char *out, int slot, const char *const *co, const char *layer,
+                       const char *ref, int kind, const char *lod, const char *off) {
+    if (c->glsl) {
+        glsl_sample(c, out, slot, co, layer, ref, kind, lod, off);
+        return;
+    }
+    const ShaderTexture *t = &c->info->tex[slot];
+    char coord[1024], opt[128] = "";
+    switch (t->type) {
+    case TEXTYPE_1D: case TEXTYPE_1D_ARRAY: snprintf(coord, sizeof coord, "%s", co[0]); break;
+    case TEXTYPE_2D: case TEXTYPE_2D_ARRAY:
+        snprintf(coord, sizeof coord, "%s", UV2(slot, co[0], co[1]));
+        if (off) {
+            // A dynamic offset cannot be passed to Metal's constant offset parameter.
+            char tmp[1024];
+            snprintf(tmp, sizeof tmp, "(%s + float2(%s) / float2(tsize%d(%s).xy))", coord, off, slot, kind == 1 ? lod : "0");
+            strcpy(coord, tmp);
+        }
+        break;
+    default: snprintf(coord, sizeof coord, "float3(%s, %s, %s)", co[0], co[1], co[2]); break;
+    }
+    if (kind == 1) snprintf(opt, sizeof opt, ", level(%s)", lod);
+    else if (c->stage != STAGE_FRAGMENT) strcpy(opt, ", level(0.0f)");
+    else if (kind == 2) snprintf(opt, sizeof opt, ", bias(%s)", lod);
+    snprintf(out, 4096, "float4(t%d.%s(s%d, %s%s%s%s%s%s))", slot, ref ? "sample_compare" : "sample", slot,
+             coord, layer ? ", " : "", layer ? layer : "", ref ? ", " : "", ref ? ref : "", opt);
+}
+
 static void amp_tex(Ctx *c, const AW *w, int op) {
     int d0 = AF(16, 24), d1 = AF(64, 72), a0 = AF(24, 32), a1 = AF(32, 40);
     uint32_t index = (uint32_t)AF(40, 54), mask = (uint32_t)AF(72, 76);
@@ -276,6 +304,13 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         int cr_[3];
         for (int i = 0; i < nc; i++) { cr_[i] = pairs ? fl[at + i] : a0 + at + i; c->reg_used[cr_[i]] = 1; }
         if (c->stage != STAGE_FRAGMENT) sp(&c->body, "    { float2 ql = float2(0.0f);\n");
+        else if (!c->glsl) {
+            char uv[160];
+            if (nc == 1) sprintf(uv, "as_type<float>(r%d)", cr_[0]);
+            else if (nc == 2) sprintf(uv, "float2(as_type<float>(r%d), as_type<float>(r%d))", cr_[0], cr_[1]);
+            else sprintf(uv, "float3(as_type<float>(r%d), as_type<float>(r%d), as_type<float>(r%d))", cr_[0], cr_[1], cr_[2]);
+            sp(&c->body, "    { float2 ql = float2(t%d.calculate_clamped_lod(s%d, %s), t%d.calculate_unclamped_lod(s%d, %s));\n", slot, slot, uv, slot, slot, uv);
+        }
         else if (nc == 1) sp(&c->body, "    { float2 ql = textureQueryLod(t%d, as_type<float>(r%d));\n", slot, cr_[0]);
         else if (nc == 2) sp(&c->body, "    { float2 ql = textureQueryLod(t%d, float2(as_type<float>(r%d), as_type<float>(r%d)));\n", slot, cr_[0], cr_[1]);
         else sp(&c->body, "    { float2 ql = textureQueryLod(t%d, float3(as_type<float>(r%d), as_type<float>(r%d), as_type<float>(r%d)));\n", slot, cr_[0], cr_[1], cr_[2]);
@@ -361,7 +396,7 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
             if (sep_idx >= 0) sp(&c->body, "    { uint bh = r%d >> 3; float4 bt = float4(0.0f);\n", sep_idx);
             else sp(&c->body, "    { uint bh = 0u; float4 bt = float4(0.0f);\n");
             for (int k = 0; k < bl_n; k++) {
-                glsl_sample(c, call, bl_slot[k], co, layp, drp, lk, lodp, offp);
+                amp_sample(c, call, bl_slot[k], co, layp, drp, lk, lodp, offp);
                 sp(&c->body, "      %sif (bh == %du) bt = %s;\n", k ? "else " : "", k, call);
             }
             write_tex_result(c, slot, "bt", mask, d0, d1, true, false);
@@ -372,14 +407,14 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
             sp(&c->body, "    { uint bh = r%d & 0xFFFFFu; float4 bt = float4(0.0f);\n", hreg);
             for (int k = 0; k < bl_n; k++) {
                 char hb[128];
-                glsl_sample(c, call, bl_slot[k], co, layp, drp, lk, lodp, offp);
+                amp_sample(c, call, bl_slot[k], co, layp, drp, lk, lodp, offp);
                 sp(&c->body, "      %sif (bh == (%s & 0xFFFFFu)) bt = %s;\n", k ? "else " : "", cbuf_ref(c, 0, bl_off[k], NULL, hb), call);
             }
             write_tex_result(c, slot, "bt", mask, d0, d1, true, false);
             sp(&c->body, "    }\n");
             return;
         }
-        glsl_sample(c, call, slot, co, layp, drp, lk, lodp, offp);
+        amp_sample(c, call, slot, co, layp, drp, lk, lodp, offp);
         write_tex_result(c, slot, call, mask, d0, d1, true, false);
     } else if (op == 0xb66) {  // TLD: texel fetch, integer coordinates
         int lod_mode = AF(87, 90);
@@ -390,7 +425,14 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         if (AF(76, 77)) { fail(c, "ampere: texel fetch with an offset"); return; }
         if (c->fail) return;
         for (int i = 0; i < ncoord; i++) sprintf(xy[i], "r%d", first[ci + i]);
-        if (type == TEXTYPE_2D) sprintf(call, "texelFetch(t%d, ivec2(%s), %s)", slot, RSC2(c, slot, "uint2(%s, %s)", xy[0], xy[1]), lodv);
+        if (!c->glsl) {
+            if (type == TEXTYPE_2D || type == TEXTYPE_2D_ARRAY)
+                sprintf(call, "float4(t%d.read(%s%s%s, uint(%s)))", slot, RSC2(c, slot, "uint2(%s, %s)", xy[0], xy[1]), array ? ", " : "", array ? layp : "", lodv);
+            else if (type == TEXTYPE_3D) sprintf(call, "t%d.read(uint3(%s,%s,%s), uint(%s))", slot, xy[0], xy[1], xy[2], lodv);
+            else if (type == TEXTYPE_1D) sprintf(call, "t%d.read(%s, uint(%s))", slot, xy[0], lodv);
+            else { fail(c, "ampere: Metal fetch type %d", type); return; }
+        }
+        else if (type == TEXTYPE_2D) sprintf(call, "texelFetch(t%d, ivec2(%s), %s)", slot, RSC2(c, slot, "uint2(%s, %s)", xy[0], xy[1]), lodv);
         else if (type == TEXTYPE_2D_ARRAY) sprintf(call, "texelFetch(t%d, ivec3(ivec2(%s), int(r%d)), %s)", slot, RSC2(c, slot, "uint2(%s, %s)", xy[0], xy[1]), first[0], lodv);
         else if (type == TEXTYPE_3D) sprintf(call, "texelFetch(t%d, ivec3(%s, %s, %s), %s)", slot, xy[0], xy[1], xy[2], lodv);
         else if (type == TEXTYPE_1D) sprintf(call, "texelFetch(t%d, int(%s), %s)", slot, xy[0], lodv);
@@ -402,6 +444,15 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         if (ncoord != 2) { fail(c, "ampere: gather on texture type %d", type); return; }
         if (c->stage != STAGE_VERTEX) { c->uses_rscale = true; snprintf(P, sizeof P, "uvs(float2(%s, %s), rscale[%d])", co[0], co[1], slot + 1); }
         else snprintf(P, sizeof P, "float2(%s, %s)", co[0], co[1]);
+        if (!c->glsl) {
+            const char *comma = array ? ", " : "", *slice = array ? layp : "";
+            if (dc) {
+                int r = AMP_NEXT(); c->reg_used[r] = 1;
+                sprintf(call, "t%d.gather_compare(s%d, %s%s%s, as_type<float>(r%d))", slot, slot, P, comma, slice, r);
+            } else sprintf(call, "t%d.gather(s%d, %s%s%s, int2(0), component::%c)", slot, slot, P, comma, slice, "xyzw"[AF(87, 89)]);
+            if (!c->fail) write_tex_result(c, slot, call, mask, d0, d1, true, false);
+            return;
+        }
         if (array) { char q[400]; snprintf(q, sizeof q, "float3(%s, float(%s))", P, layp); strcpy(P, q); }
         if (dc) { int r = AMP_NEXT(); c->reg_used[r] = 1; sprintf(drv, "as_type<float>(r%d)", r); sprintf(call, "textureGather(t%d, %s, %s)", slot, P, drv); }
         else sprintf(call, "textureGather(t%d, %s, %d)", slot, P, AF(87, 89));
@@ -413,7 +464,9 @@ static void amp_tex(Ctx *c, const AW *w, int op) {
         if (c->stage != STAGE_VERTEX) { c->uses_rscale = true; snprintf(P, sizeof P, "uvs(float2(%s, %s), rscale[%d])", co[0], co[1], slot + 1); }
         else snprintf(P, sizeof P, "float2(%s, %s)", co[0], co[1]);
         for (int i = 0; i < 4; i++) c->reg_used[a1 + i] = 1;
-        sprintf(call, "textureGrad(t%d, %s, float2(as_type<float>(r%d), as_type<float>(r%d)), float2(as_type<float>(r%d), as_type<float>(r%d)))",
+        if (!c->glsl) sprintf(call, "t%d.sample(s%d, %s, gradient2d(float2(as_type<float>(r%d), as_type<float>(r%d)), float2(as_type<float>(r%d), as_type<float>(r%d))))",
+                slot, slot, P, a1, a1 + 2, a1 + 1, a1 + 3);
+        else sprintf(call, "textureGrad(t%d, %s, float2(as_type<float>(r%d), as_type<float>(r%d)), float2(as_type<float>(r%d), as_type<float>(r%d)))",
                 slot, P, a1, a1 + 2, a1 + 1, a1 + 3);
         write_tex_result(c, slot, call, mask, d0, d1, true, false);
     } else fail(c, "ampere: texture op %03x", op);
@@ -438,7 +491,13 @@ static void amp_sust(Ctx *c, const AW *w) {
         else strcpy(v[i], "0.0f");
     }
     for (int i = 0; i < (type == TEXTYPE_2D ? 2 : 3); i++) c->reg_used[cr + i] = 1;
-    if (type == TEXTYPE_2D) sp(&c->body, "    imageStore(t%d, ivec2(int(r%d), int(r%d)), float4(%s, %s, %s, %s));\n", slot, cr, cr + 1, v[0], v[1], v[2], v[3]);
+    if (!c->glsl) {
+        sp(&c->body, "    t%d.write(float4(%s, %s, %s, %s), ", slot, v[0], v[1], v[2], v[3]);
+        if (type == TEXTYPE_3D) sp(&c->body, "uint3(r%d,r%d,r%d));\n", cr, cr+1, cr+2);
+        else if (type == TEXTYPE_2D_ARRAY) sp(&c->body, "uint2(r%d,r%d), r%d);\n", cr, cr+1, cr+2);
+        else sp(&c->body, "uint2(r%d,r%d));\n", cr, cr+1);
+    }
+    else if (type == TEXTYPE_2D) sp(&c->body, "    imageStore(t%d, ivec2(int(r%d), int(r%d)), float4(%s, %s, %s, %s));\n", slot, cr, cr + 1, v[0], v[1], v[2], v[3]);
     else sp(&c->body, "    imageStore(t%d, ivec3(int(r%d), int(r%d), int(r%d)), float4(%s, %s, %s, %s));\n", slot, cr, cr + 1, cr + 2, v[0], v[1], v[2], v[3]);
 }
 
@@ -553,6 +612,15 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
         c->uses_gmem_store = true;
         sp(&c->body, "    { ulong ga = %s - 0x%llxul; bool ok = ga < 0x%llxul;\n", addr, (unsigned long long)maxwell_gmem_base,
            (unsigned long long)maxwell_gmem_size);
+        if (!c->glsl) {
+            static const char *const ops[] = {"fetch_add", "fetch_min", "fetch_max", NULL, NULL, "fetch_and", "fetch_or", "fetch_xor", "exchange"};
+            const char *ty = type && (aop == 1 || aop == 2) ? "int" : "uint";
+            sp(&c->body, "      uint old = 0u; if (ok && (ga & 3ul) == 0ul) old = uint(atomic_%s_explicit((device atomic_%s *)(gmem + ga), %s(%s), memory_order_relaxed));\n",
+                ops[aop], ty, ty, R(AF(32, 40)));
+            if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = old;\n", d); }
+            sp(&c->body, "    }\n");
+            break;
+        }
         sp(&c->body, "      uint fw = ok ? %s(uint(ga)) : 0xFFFFFFFFu;\n", maxwell_gmem_mirror ? "gfind" : "gfindw");
         if (type == 1 && (aop == 1 || aop == 2))
             sp(&c->body, "      uint old = 0u; if (fw != 0xFFFFFFFFu) { uint cur = gfast_.w[fw]; old = cur; gfast_.w[fw] = uint(%s(int(cur), int(%s))); }\n",
@@ -628,7 +696,7 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
     case 0x94d: sp(&c->body, c->branchy ? "    exit_now = true; break;\n" : "    break;\n"); break;  // EXIT
     case 0x95b:  // KILL
         c->info->uses_discard = true;
-        sp(&c->body, c->stage == STAGE_FRAGMENT ? "    discard;\n" : "    /* kill */\n");
+        sp(&c->body, c->stage == STAGE_FRAGMENT ? (c->glsl ? "    discard;\n" : "    discard_fragment();\n") : "    /* kill */\n");
         break;
     case 0x805:  // CS2R of special register 255: zero (bit 80: into two registers)
         if (AF(72, 80) != 0xff) { fail(c, "ampere: cs2r %d", AF(72, 80)); break; }
@@ -658,6 +726,11 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
     case 0xf89: {  // SHFL, lane and clamp immediate: the value of another pixel of the quad
         int mode = AF(58, 60), lane = AF(53, 58);
         if (c->stage != STAGE_FRAGMENT) set_reg(c, d, R(a));
+        else if (!c->glsl) {
+            static const char *const ops[] = {"simd_shuffle", "simd_shuffle_up", "simd_shuffle_down", "simd_shuffle_xor"};
+            sprintf(t, "%s(%s, ushort(%d))", ops[mode], R(a), lane);
+            set_reg(c, d, t);
+        }
         else if (maxwell_glsl_quad_deriv && mode == 3 && lane >= 1 && lane <= 3) {
             sprintf(t, "as_u(qswap%d(as_f(%s)))", lane, R(a));
             c->quad_used = true;
@@ -754,7 +827,11 @@ static void amp_insn(Ctx *c, const AW *w, int64_t off) {
         case 0x13: sprintf(t, "uint(abs(int(%s)))", AB()); set_reg(c, d, t); break;  // IABS
         case 0x27: {  // the high word of a * b, + c (the compiler's divisions by a constant)
             const char *m2 = swapped ? R(cr) : AB(), *ad = swapped ? AB() : R(cr);
-            if (AF(73, 74)) sp(&c->body, "    { int mh, ml; imulExtended(int(%s), int(%s), mh, ml); uint mr = uint(mh) + %s;\n", R(a), m2, ad);
+            if (!c->glsl) {
+                const char *ty = AF(73, 74) ? "int" : "uint";
+                sp(&c->body, "    { uint mr = uint(mulhi(%s(%s), %s(%s))) + %s;\n", ty, R(a), ty, m2, ad);
+            }
+            else if (AF(73, 74)) sp(&c->body, "    { int mh, ml; imulExtended(int(%s), int(%s), mh, ml); uint mr = uint(mh) + %s;\n", R(a), m2, ad);
             else sp(&c->body, "    { uint mh, ml; umulExtended(%s, %s, mh, ml); uint mr = mh + %s;\n", R(a), m2, ad);
             if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = mr;\n", d); }
             sp(&c->body, "    }\n");
@@ -883,9 +960,8 @@ static ShaderInfo *ampere_translate(const uint8_t *blob, size_t max_size, int st
     c->key = key;
     c->stage = stage;
     c->ipa_mode = -1;
-    c->glsl = true;
+    c->glsl = key && key->glsl;
     c->lmem_words = LMEM_WORDS;
-    if (!key || !key->glsl) fail(c, "ampere: Vulkan GLSL only");
     size_t code_off = stage == STAGE_COMPUTE ? 0 : 0x80;  // (compute: no header)
     if (max_size < code_off + 0x10) fail(c, "ampere: no program");
     if (c->fail) { free(c); return info; }
@@ -949,5 +1025,10 @@ static ShaderInfo *ampere_translate(const uint8_t *blob, size_t max_size, int st
 #undef W_TARGET
     free(label);
     if (c->fail) { free(c->body.buf); free(c); return info; }
-    return glsl_finish(c, any_branch, false);
+    if (c->glsl) return glsl_finish(c, any_branch, false);
+    if (stage == STAGE_VERTEX && info->ntex > MSL_MAX_SAMPLERS) {
+        fail(c, "ampere: too many vertex samplers for Metal");
+        free(c->body.buf); free(c); return info;
+    }
+    return msl_finish(c, blob, any_branch, false, true);
 }

@@ -17,6 +17,18 @@ jobs:
           test "$(uname -m)" = arm64
           sw_vers
           command -v ninja || brew install ninja
+      - name: Test synthetic Ampere shaders for Metal and Vulkan
+        run: |
+          mkdir -p build/shaders
+          clang -O2 -I runtime/nvn/maxwell tools/test_fusion_metal.c runtime/nvn/maxwell/translate.c -o build/shaders/test
+          cd build/shaders
+          ./test
+          if test -d /Applications/Xcode_16.4.app; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
+          if xcrun -sdk macosx metal -v; then
+            for f in *.metal; do xcrun -sdk macosx metal -c "$f" -o "$f.air"; done
+          else
+            echo "::warning::Metal offline compiler unavailable"
+          fi
       - uses: actions/cache/restore@v4
         id: deps
         with:

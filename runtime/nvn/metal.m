@@ -2476,6 +2476,10 @@ void ui_window_init(void) {
     SDL_MetalView view = SDL_Metal_CreateView(window);
     layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(view);
     dev = MTLCreateSystemDefaultDevice();
+    if (!dev) {
+        fprintf(stderr, "FAST Fusion needs an available Metal GPU.\n");
+        exit(1);
+    }
     // The game's textures are mostly BC (metal_format): on iOS every Apple9 GPU (A17 Pro, M3) and newer has it, an
     // Apple7 / Apple8 one (A14-A16, M1, M2) only some (Metal Feature Set Tables), older ones none. Say so instead of
     // failing at the first texture. Not on macOS: every Mac it runs on has them. Not in the Simulator

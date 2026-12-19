@@ -3207,6 +3207,7 @@ static int lmem_size(const uint64_t *code, size_t end, const uint8_t *sph) {
     return words;
 }
 
+static ShaderInfo *msl_finish(Ctx *c, const uint8_t *blob, bool any_branch, bool dbg, bool ampere);
 #include "ampere.inc"
 
 ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, const ShaderKey *key) {
@@ -3361,6 +3362,13 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     if (c->fail) { free(c->body.buf); free(c); return info; }
     if (c->glsl) return glsl_finish(c, any_branch, dbg);
 
+    return msl_finish(c, blob, any_branch, dbg, false);
+}
+
+static ShaderInfo *msl_finish(Ctx *c, const uint8_t *blob, bool any_branch, bool dbg, bool ampere) {
+    ShaderInfo *info = c->info;
+    const ShaderKey *key = c->key;
+    int stage = c->stage;
     // ---------------------------------------------------------- MSL source
     Str s = {0};
     sp(&s, "#include <metal_stdlib>\nusing namespace metal;\n");
@@ -3378,6 +3386,13 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     sp(&s, "static inline uint hpack(float2 r, uint merge, uint old) { if (merge == 1u) return as_type<uint>(r.x); half2 o = as_type<half2>(old), n = half2(r); if (merge == 2u) o.x = n.x; else if (merge == 3u) o.y = n.y; else o = n; return as_type<uint>(o); }\n");
     sp(&s, "static inline uint prmt(uint a, uint b, uint sel) { uint r = 0; for (uint i = 0; i < 4; i++) { uint s = (sel >> (i * 4)) & 7u; uint byte = s < 4 ? (a >> (s * 8)) & 0xFFu : (b >> ((s - 4) * 8)) & 0xFFu; r |= byte << (i * 8); } return r; }\n");
 
+    if (ampere) {
+        sp(&s, "static inline float h2f(uint v) { return float(as_type<half>(ushort(v))); }\n"
+               "static inline int findMSB(uint v) { return 31 - int(clz(v)); }\n"
+               "static inline int findMSB(int v) { return findMSB(uint(v < 0 ? ~v : v)); }\n"
+               "#define textureQueryLevels(t) t.get_num_mip_levels()\n#define bitfieldReverse reverse_bits\n#define bitfieldExtract(v,o,n) extract_bits(v,uint(o),uint(n))\n"
+               "#define lg2 log2\n#define ex2 exp2\n");
+    }
     // inputs/outputs
     if (stage == STAGE_VERTEX) {
         sp(&s, "struct VIn {\n");
@@ -3445,7 +3460,8 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     for (int i = 0; i < info->ntex; i++) {
         ShaderTexture *t = &info->tex[i];
         const char *tn = tex_type_name(t->type);
-        sp(&args, ", %s%s<float> t%d [[texture(%d)]]", t->shadow ? "depth" : "texture", tn, i, i);
+        if (t->is_image) sp(&args, ", texture%s<float, access::write> t%d [[texture(%d)]]", tn, i, i);
+        else sp(&args, ", %s%s<float> t%d [[texture(%d)]]", t->shadow ? "depth" : "texture", tn, i, i);
         if (!smap) sp(&args, ", sampler s%d [[sampler(%d)]]", i, i);
     }
     if (stage == STAGE_VERTEX) {
@@ -3463,6 +3479,17 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
            args.buf ? args.buf : "");
     }
     free(args.buf);
+    if (ampere) for (int i = 0; i < info->ntex; ++i) {
+        ShaderTexture *t = &info->tex[i];
+        if (t->is_image) continue;
+        bool one = t->type == TEXTYPE_1D || t->type == TEXTYPE_1D_ARRAY;
+        sp(&s, "#define tsize%d(l) uint3(t%d.get_width(l), ", i, i);
+        if (one) sp(&s, "1u, "); else sp(&s, "t%d.get_height(l), ", i);
+        if (t->type == TEXTYPE_3D) sp(&s, "t%d.get_depth(l))\n", i);
+        else if (t->type == TEXTYPE_2D_ARRAY || t->type == TEXTYPE_CUBE_ARRAY || t->type == TEXTYPE_1D_ARRAY)
+            sp(&s, "t%d.get_array_size())\n", i);
+        else sp(&s, "1u)\n");
+    }
     if (smap)
         for (int i = 0; i < info->ntex; i++) sp(&s, "  sampler s%d = ss[smap[%d]];\n", i, i);
     for (int i = 0; i < 256; i++)

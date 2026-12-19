@@ -274,7 +274,7 @@ static struct {
     uint32_t stream[16][2];
     int nstream;
     Range vbuf[16], ubuf[6][18], sbuf[6][16];
-    uint64_t tex[6][32], img[6][8];
+    uint64_t tex[6][32], img[6][8], septex[6][128], sepsmp[6][32];
     NvnDescPool *tpool, *spool;
     float viewport[16][4];
     int32_t scissor[16][4];
@@ -1855,10 +1855,16 @@ static void compile_program(Prog *pr) {
 // Translates a program's two stages into pr (false: failed, logged). vaddr / faddr: the code's guest addresses
 // (debug names; 0 when preparing from the game files)
 static bool translate_program(Prog *pr, const uint8_t *vcode, size_t vmax, const uint8_t *fcode, size_t fmax,
-                              ShaderKey *vkey, ShaderKey *fkey, uint64_t vaddr, uint64_t faddr) {
+                              ShaderKey *vkey, ShaderKey *fkey, uint64_t vaddr, uint64_t faddr, const NvnProgram *live) {
     maxwell_gmem_base = HEAP_BASE;
     maxwell_gmem_size = HEAP_MAX;
+    if (live && live->stages[0].has_ctl && live->stages[0].const_offset) {
+        maxwell_const_data = vcode + vmax;
+        maxwell_const_size = live->stages[0].const_size;
+    }
     pr->vi = slow_translate(vcode, vmax, STAGE_VERTEX, vkey);
+    maxwell_const_data = NULL;
+    maxwell_const_size = 0;
     if (!pr->vi->msl) {
         LOG("[shader] VS translate failed: %s (code %llx)\n", pr->vi->error, vaddr);
         if (vaddr) {
@@ -1871,7 +1877,13 @@ static bool translate_program(Prog *pr, const uint8_t *vcode, size_t vmax, const
         return false;
     }
     fkey->vs_out_mask = pr->vi->out_mask;
+    if (live && live->stages[1].has_ctl && live->stages[1].const_offset) {
+        maxwell_const_data = fcode + fmax;
+        maxwell_const_size = live->stages[1].const_size;
+    }
     pr->fi = slow_translate(fcode, fmax, STAGE_FRAGMENT, fkey);
+    maxwell_const_data = NULL;
+    maxwell_const_size = 0;
     if (!pr->fi->msl) { LOG("[shader] FS translate failed: %s\n", pr->fi->error); pr->failed = true; return false; }
     if (getenv("LARECOMP_SAVE_MSL") && vaddr) {
         mkdir("build/msl", 0755);
@@ -1980,7 +1992,7 @@ static Prog *get_program(NvnProgram *p, ShaderKey *vkey, ShaderKey *fkey) {
     size_t fmax = p->stages[1].const_offset ? p->stages[1].const_offset : 0x10000;
     if (!translate_program(pr, (const uint8_t *)(uintptr_t)p->stages[0].code_addr, vmax,
                            (const uint8_t *)(uintptr_t)p->stages[1].code_addr, fmax, vkey, fkey,
-                           p->stages[0].code_addr, p->stages[1].code_addr))
+                           p->stages[0].code_addr, p->stages[1].code_addr, p))
         return nil;
     if (sync_shaders()) {
         compile_program(pr);
@@ -2190,9 +2202,39 @@ static void snapshots_invalidate(NvnTexture *t) {  // NULL = all
     for (int i = 0; i < 8; i++) if ((!t || snap_tex[i] == t) && snap_ok[i]) { snap_ok[i] = false; snap_why[i] = snap_reason; }
 }
 
+static const uint8_t *cs_packed_layout(void) {
+    if (!st.program || !st.program->stages[5].has_ctl) return NULL;
+    return st.program->stages[5].ctl + 0xb0;
+}
+
+// The handle a shader's texture names: a texture's (with its sampler), a separate texture's joined with a separate
+// sampler's (bindless_offset: where the shader takes the sampler from), or an image's (Switch 2 compute shaders)
+static uint64_t shader_tex_handle(int stage, const ShaderTexture *t) {
+    const uint8_t *lay = stage == 5 ? cs_packed_layout() : NULL;
+    if (lay) {
+        int tb = 0x10 + 16 * (lay[0] + lay[1] + lay[2]), sb = tb + 8 * lay[3], mb = sb + 8 * lay[4], ib = mb + 8 * lay[5];
+        int o = (int)t->handle_offset;
+        if (o >= ib) { int k = (o - ib) / 8; return k < 8 ? st.img[5][k] : 0; }
+        if (o >= mb) return 0;
+        if (o >= sb) {
+            int k = (o - sb) / 8, m = ((int)t->bindless_offset - mb) / 8;
+            if (m < 0 || m >= 32) m = 0;
+            return k < 32 && st.septex[5][k] ? (st.septex[5][k] & 0xFFFFF) | (st.sepsmp[5][m] & ~0xFFFFFull) : 0;
+        }
+        int k = (o - tb) / 8;
+        return k >= 0 && k < 32 ? st.tex[5][k] : 0;
+    }
+    if (t->bindless) {  // a graphics stage's separate texture and sampler (ampere.inc AMP_SEPTEX / AMP_SEPSMP)
+        int k = ((int)t->handle_offset - 0x168) / 8, m = ((int)t->bindless_offset - 0x568) / 8;
+        if (k < 0 || k >= 128 || m < 0 || m >= 32 || stage < 0 || stage > 5 || !st.septex[stage][k]) return 0;
+        return (st.septex[stage][k] & 0xFFFFF) | (st.sepsmp[stage][m] & ~0xFFFFFull);
+    }
+    int slot = ((int)t->handle_offset - 0x20) / 8;  // 64-bit handles from offset 0x20
+    return slot >= 0 && slot < 32 ? st.tex[stage][slot] : 0;
+}
+
 static NvnTexture *shader_texture_object(int stage, ShaderTexture *st_) {
-    int slot = ((int)st_->handle_offset - 0x20) / 8;
-    uint64_t h = (slot >= 0 && slot < 32) ? st.tex[stage][slot] : 0;
+    uint64_t h = shader_tex_handle(stage, st_);
     uint32_t tic = h & 0xFFFFF;
     if (!h || !st.tpool || tic >= (uint32_t)st.tpool->count) return NULL;
     return ((NvnTexEntry *)st.tpool->entries)[tic].tex;
@@ -2309,8 +2351,7 @@ static void bind_textures(int stage, ShaderInfo *si) {
     NvnSamplerDesc *mdesc[64];
     for (int i = 0; i < si->ntex; i++) {
         ShaderTexture *st_ = &si->tex[i];
-        int slot = ((int)st_->handle_offset - 0x20) / 8;  // 64-bit handles from offset 0x20
-        uint64_t h = (slot >= 0 && slot < 32) ? st.tex[stage][slot] : 0;
+        uint64_t h = shader_tex_handle(stage, st_);
         id<MTLTexture> tex = nil;
         id<MTLSamplerState> smp = nil;
         uint32_t tic = h & 0xFFFFF, tsc = (uint32_t)(h >> 20) & 0xFFF;
@@ -2952,7 +2993,10 @@ static CsProg *compute_program(NvnProgram *p) {
     shader_fp_check(&cp->fp, ss, "cs");  // (takes the fingerprint)
     cp->code_addr = ss->code_addr;
     memcpy(cp->local, local, sizeof local);
-    if (!translate_compute(cp, (const uint8_t *)(uintptr_t)ss->code_addr, ss->const_offset ? ss->const_offset : 0x10000)) return NULL;
+    maxwell_cs_layout = ss->has_ctl ? ss->ctl + 0xb0 : NULL;
+    bool translated = translate_compute(cp, (const uint8_t *)(uintptr_t)ss->code_addr, ss->const_offset ? ss->const_offset : 0x10000);
+    maxwell_cs_layout = NULL;
+    if (!translated) return NULL;
     if (getenv("LARECOMP_SAVE_MSL") && cp->si && cp->si->msl) {  // (debug, as the draw programs': build/msl/<code addr>_cs.metal)
         mkdir("build/msl", 0755);
         char path[256];
@@ -3048,8 +3092,7 @@ static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
     NvnSamplerDesc *mdesc[64];
     for (int i = 0; i < si->ntex; i++) {
         ShaderTexture *st_ = &si->tex[i];
-        int slot = ((int)st_->handle_offset - 0x20) / 8;
-        uint64_t h = (slot >= 0 && slot < 32) ? st.tex[5][slot] : 0;
+        uint64_t h = shader_tex_handle(5, st_);
         id<MTLTexture> tex = nil;
         id<MTLSamplerState> smp = nil;
         uint32_t tic = h & 0xFFFFF, tsc = (uint32_t)(h >> 20) & 0xFFF;
@@ -5907,6 +5950,7 @@ static void copy_texture(const TexRefRec *src, const TexRefRec *dst, uint64_t fl
 }
 
 // ------------------------------------------------------------------ executor
+static bool pending_indirect_counts;
 static void exec_list(uint64_t handle, int depth) {
     uint64_t p = handle;
     for (int guard = 0; guard < 10000000; guard++) {
@@ -5954,6 +5998,14 @@ static void exec_list(uint64_t handle, int depth) {
         case CMD_BIND_IMAGES:
             for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 8 && r->x[0] < 6; i++)
                 memcpy(&st.img[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 8, 8);
+            break;
+        case CMD_BIND_SEP_TEXTURES:
+            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 128 && r->x[0] < 6; i++)
+                memcpy(&st.septex[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 8, 8);
+            break;
+        case CMD_BIND_SEP_SAMPLERS:
+            for (uint64_t i = 0; i < r->x[2] && r->x[1] + i < 32 && r->x[0] < 6; i++)
+                memcpy(&st.sepsmp[r->x[0]][r->x[1] + i], (uint8_t *)x + i * 8, 8);
             break;
         case CMD_SET_TEXTURE_POOL: st.tpool = (NvnDescPool *)(uintptr_t)r->x[0]; break;
         case CMD_SET_SAMPLER_POOL: st.spool = (NvnDescPool *)(uintptr_t)r->x[0]; break;
@@ -6086,6 +6138,7 @@ static void exec_list(uint64_t handle, int depth) {
         case CMD_DISPATCH:
             if (g_interp_replaying) break;  // (a replayed frame: the frame's compute results are already there)
             if (g_interp_log) for (int i = 0; i < 16; i++) if (st.sbuf[5][i].addr) interp_dispatch_output(st.sbuf[5][i].addr, st.sbuf[5][i].size);
+            pending_indirect_counts = true;
             dispatch_compute((uint32_t)r->x[0], (uint32_t)r->x[1], (uint32_t)r->x[2]);
             if (st.program) {
                 static uint64_t seen[16];
@@ -6125,6 +6178,32 @@ static void exec_list(uint64_t handle, int depth) {
                 LOG("\n");
             }
             break;
+        case CMD_DRAW_ARRAYS_INDIRECT:
+        case CMD_DRAW_ELEMENTS_INDIRECT: {
+            bool el = r->op == CMD_DRAW_ELEMENTS_INDIRECT;
+            const uint32_t *d = (const uint32_t *)(uintptr_t)(el ? r->x[3] : r->x[1]);
+            // Culling writes instance counts to shared memory. Wait once per batch of dispatches.
+            if (pending_indirect_counts && !g_interp_replaying) {
+                end_pass();
+                renderer_flush();
+                pending_indirect_counts = false;
+            }
+            if (!d || !d[0] || !d[1] || d[0] > 64u << 20 || d[1] > 1u << 20) break;
+            struct { CmdRec r; } t;
+            memset(&t, 0, sizeof t);
+            t.r.op = el ? CMD_DRAW_ELEMENTS : CMD_DRAW_ARRAYS;
+            t.r.size = sizeof t.r;
+            t.r.x[0] = r->x[0];
+            if (el) {
+                uint32_t isz = r->x[1] == 0 ? 1 : r->x[1] == 1 ? 2 : 4;
+                t.r.x[1] = r->x[1]; t.r.x[2] = d[0]; t.r.x[3] = r->x[2] + (uint64_t)d[2] * isz;
+                t.r.x[4] = (uint64_t)(int64_t)(int32_t)d[3]; t.r.x[5] = d[4]; t.r.x[6] = d[1];
+            } else {
+                t.r.x[1] = d[2]; t.r.x[2] = d[0]; t.r.x[3] = d[3]; t.r.x[4] = d[1];
+            }
+            draw(&t.r, el);
+            break;
+        }
         case CMD_DRAW_ARRAYS: draw(r, false); break;
         case CMD_DRAW_ELEMENTS: draw(r, true); break;
         case CMD_UPDATE_UNIFORM_BUFFER:
@@ -6180,6 +6259,7 @@ static void exec_list(uint64_t handle, int depth) {
             copy_texture(&t[0], &t[1], r->x[6]);
             break;
         }
+        case CMD_DLSS:  // Spatial fallback from the scene colour to the full-size frame before HUD composition.
         case CMD_DOWNSAMPLE: {
             const TexRefRec *t = x;
             copy_texture(&t[0], &t[1], 1);
@@ -6275,7 +6355,7 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
     if (!pr) {
         pr = [Prog new];
         translate_program(pr, vsb->code, vsb->const_offset ? vsb->const_offset : 0x10000, fsb->code,
-                          fsb->const_offset ? fsb->const_offset : 0x10000, &vkey, &fkey, 0, 0);
+                          fsb->const_offset ? fsb->const_offset : 0x10000, &vkey, &fkey, 0, 0, NULL);
         pthread_mutex_lock(&g_prep_lock);
         g_prep_progs[@(ck)] = pr;  // (failed ones too: the game then skips them as it would its own)
         pthread_mutex_unlock(&g_prep_lock);
