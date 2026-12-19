@@ -20,6 +20,17 @@
 #include "shader_prep.h"
 #include "recolour.h"
 #include "slowframe.h"
+
+// The same title and race markers consumed by the controller menu and auto throttle on Vulkan.
+uint64_t g_fast_title_ms, g_fast_title2_ms, g_fusion_title_ms, g_fusion_title2_ms, g_fast_race_ms[3];
+static inline void fusion_hud_texture(unsigned w, unsigned h) {
+    if (w == 316 && h == 48) g_fusion_title_ms = SDL_GetTicks();
+    else if (w == 4096 && h == 1024) g_fusion_title2_ms = SDL_GetTicks();
+    else if (w == 8173 && h == 1851) g_fast_race_ms[0] = SDL_GetTicks();
+    else if (w == 2039 && h == 1043) g_fast_race_ms[1] = SDL_GetTicks();
+    else if (w == 68 && h == 11) g_fast_race_ms[2] = SDL_GetTicks();
+}
+
 #include "weather.h"
 #include "output_scale.h"
 #include "../settings.h"
@@ -2339,6 +2350,7 @@ static void bind_textures(int stage, ShaderInfo *si) {
                 draw_item_cursor |= texpatch_is_item_cursor(id);
             }
             if (e->tex && i < 64) {
+                fusion_hud_texture(e->tex->width, e->tex->height);
                 renderer_texture_scale(e->tex, &tex_sc[stage][i][0], &tex_sc[stage][i][1]);
                 renderer_texture_fraction(e->tex, &tex_fr[stage][i][0], &tex_fr[stage][i][1]);
                 tex_wh[stage][i][0] = e->tex->width; tex_wh[stage][i][1] = e->tex->height;

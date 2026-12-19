@@ -1,5 +1,5 @@
 // FAST Fusion's start screen: PLAY and the settings, as numbered pages down the left side (main.c shows it instead of
-// launcher.mm's when the game files are FAST Fusion's). Plain C++ (ImGui + SDL3 + the Vulkan window of nvn/vulkan).
+// launcher.mm's when the game files are FAST Fusion's). ImGui + SDL3 on Metal or Vulkan.
 //   LARECOMP_LAUNCHER_SHOT=<frame>[:<page 0..3>] (test): save build/launcher.png at that frame and exit
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -29,8 +29,13 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // (ImHashStr: the test hook that opens a dropdown)
 #include "imgui_impl_sdl3.h"
-#ifndef __APPLE__
+#ifdef __APPLE__
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#include "imgui_impl_metal.h"
+#else
 #include "imgui_impl_vulkan.h"
+#endif
 
 #include "../gamebuild.h"
 #include "../gamelib.h"
@@ -49,6 +54,10 @@ extern "C" {
 void ui_window_init(void);
 extern bool g_window_remember_hold;  // runtime/ui/menu.mm
 SDL_Window *ui_window(void);
+#ifdef __APPLE__
+void *ui_metal_layer(void);
+void *ui_metal_device(void);
+#else
 bool vk_frame_begin(const float clear[4]);
 void vk_frame_end(const char *shot_path);
 void *vk_frame_cmd(void);
@@ -56,6 +65,7 @@ bool vk_imgui_backend_init(void);
 void vk_imgui_backend_shutdown(void);
 void vk_imgui_fonts_rebuild(void);
 const char *vk_gpu_name(void);
+#endif
 }
 
 #include "fast_display.inc"
@@ -63,6 +73,10 @@ const char *vk_gpu_name(void);
 
 namespace {
 using namespace FusionDisplay;
+
+#ifdef __APPLE__
+#include "fast_metal.inc"
+#endif
 
 enum { P_PLAY, P_DISPLAY, P_CONTROLS, P_GENERAL, P_N };
 const char *const k_pages[P_N] = {"GAME", "DISPLAY", "CONTROLS", "GENERAL"};
@@ -101,7 +115,7 @@ void display_defaults(SDL_Window *win) {
     fprintf(stderr, "[launcher] display %s: default game window %dx%d\n", b, g_settings.game_w, g_settings.game_h);
 }
 
-void load_fonts(float s) {
+void load_fonts(float s, float density) {
     ImGuiIO &io = ImGui::GetIO();
     io.Fonts->Clear();
 #ifdef _WIN32
@@ -109,6 +123,8 @@ void load_fonts(float s) {
 #else
     // Arch / SteamOS, Debian and Fedora install DejaVu in different folders.
     auto face = [](const char *file) {
+        char bundled[1100];
+        if (rt_resource(file, NULL, bundled, sizeof bundled)) return std::string(bundled);
         for (const char *dir : {"/usr/share/fonts/TTF/", "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu-sans-fonts/"}) {
             std::string path = std::string(dir) + file;
             if (access(path.c_str(), R_OK) == 0) return path;
@@ -119,9 +135,10 @@ void load_fonts(float s) {
     const char *body = regular.c_str(), *bold = heavy.empty() ? body : heavy.c_str(), *big = bold;
 #endif
     auto add = [&](const char *p, float px) -> ImFont * {
-        ImFont *f = access(p, R_OK) == 0 ? io.Fonts->AddFontFromFileTTF(p, px * s) : NULL;
-        if (f) return f;
         ImFontConfig cfg;
+        cfg.RasterizerDensity = density;
+        ImFont *f = access(p, R_OK) == 0 ? io.Fonts->AddFontFromFileTTF(p, px * s, &cfg) : NULL;
+        if (f) return f;
         cfg.SizePixels = px * s;
         return io.Fonts->AddFontDefault(&cfg);
     };
@@ -555,7 +572,7 @@ void rows_resolution() {
     int i = res_get();
     if (combo("Internal resolution", "Follow the game window or select a percentage. Render targets are limited to 3840 x 2160.", &i, k_res, resolution_count)) res_set(i);
     i = ups_get();
-    if (combo("Upscaler", "How a lower internal resolution is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
+    if (combo("Upscaler", upscale_help, &i, k_ups, 3)) ups_set(i);
 }
 void rows_overlay() {
     int i = overlay_get();
@@ -806,8 +823,14 @@ void page_play(SDL_Window *win, float x0, float y0, float w, float h) {
     rows_android();
     section("QUICK SETTINGS");
     rows_quick();
+#ifdef __APPLE__
+    section("THIS MAC");
+    id<MTLDevice> gpu = (__bridge id<MTLDevice>)ui_metal_device();
+    info_row("Metal GPU", gpu.name.UTF8String);
+#else
     section("THIS PC");
     info_row("Graphics card", vk_gpu_name());
+#endif
     info_row("Display", g_display.c_str());
     if (g_cache_bytes < 0) g_cache_bytes = dir_bytes(cache_dir());
     char buf[96];
@@ -915,7 +938,9 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
     switch (page) {
     case P_DISPLAY: {
         section("GRAPHICS");
+#ifndef __APPLE__
         combo("GPU preference", gpu_help, &g_settings.fusion_gpu, k_gpu, 3);
+#endif
         combo("Graphics mode", mode_help, &g_settings.fusion_mode, k_modes, 3);
         i = res_get();
         if (combo("Internal resolution", "Lower the rendering resolution for a lighter GPU load.", &i, k_res, resolution_count)) res_set(i);
@@ -925,10 +950,12 @@ void page_settings(int page, SDL_Window *win, float x0, float y0, float w, float
             info_row("Render target", adv, C_TEXT);
         }
         i = ups_get();
-        if (combo("Upscaler", "How the game's picture is scaled to the window. FSR 1 is sharper than bilinear.", &i, k_ups, 3)) ups_set(i);
+        if (combo("Upscaler", upscale_help, &i, k_ups, 3)) ups_set(i);
+#ifndef __APPLE__
         i = aniso_get();
         if (combo("Anisotropic filtering", aniso_help, &i, k_aniso, 5)) aniso_set(i);
         fsrdl_rows();
+#endif
         // Anti-aliasing follows the upscaler, shown only: FSR smooths edges itself (SMAA on top only softens), plain
         // Bilinear gets SMAA (user 2026-12-10)
         g_settings.antialias = g_settings.upscaler == UPSCALE_BILINEAR ? AA_SMAA : AA_OFF;
@@ -1232,20 +1259,28 @@ extern "C" const char *fast_launcher_run(const char *root) {
     ImGuiIO &io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     io.IniFilename = NULL;
+    // Draw in SDL points. Rasterize at the screen density for Retina text.
     int pw, ph;
-    SDL_GetWindowSizeInPixels(win, &pw, &ph);
-    float font_s = ph / 1080.0f;
-    load_fonts(font_s);
+    SDL_GetWindowSize(win, &pw, &ph);
+    float font_s = std::max(1, ph) / 1080.0f;
+    float density = std::max(1.0f, SDL_GetWindowPixelDensity(win));
+    load_fonts(font_s, density);
     ImGuiStyle &st = ImGui::GetStyle();
     st.WindowRounding = st.ChildRounding = st.PopupRounding = 0;
     st.WindowPadding = ImVec2(0, 0);
     st.Colors[ImGuiCol_NavCursor] = ImVec4(1, 0.2f, 0.5f, 1);
     st.Colors[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+#ifdef __APPLE__
+    FastMetal screen_gpu(win);
+    ImGui_ImplSDL3_InitForMetal(win);
+    ImGui_ImplMetal_Init(screen_gpu.device);
+#else
     ImGui_ImplSDL3_InitForVulkan(win);
+    vk_imgui_backend_init();
+#endif
     // every controller drives the menus, not only the first one listed (one pad can be listed twice: Steam Input or
     // DS4Windows add a virtual Xbox 360 pad, and the idle copy listed first left the real one dead; user 2026-12-10)
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll);
-    vk_imgui_backend_init();
 
     enum { SCR_TITLE, SCR_SETTINGS };
     int screen = SCR_TITLE, page = P_DISPLAY;
@@ -1257,21 +1292,35 @@ extern "C" const char *fast_launcher_run(const char *root) {
     upd_start_check();
     bool play = false;
     while (!play) {
+#ifdef __APPLE__
+        @autoreleasepool {
+#endif
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (screen == SCR_SETTINGS && page == P_CONTROLS && bind_capture_event(&e)) continue;
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT) { settings_save(); and_stop(); build_stop(); upd_stop(); fflush(stderr); exit(0); }
         }
-        SDL_GetWindowSizeInPixels(win, &pw, &ph);
-        if (ph > 0 && fabsf(ph / 1080.0f - font_s) > 0.04f * font_s) {  // (the window's size changed: fonts at the new one)
+        SDL_GetWindowSize(win, &pw, &ph);
+        float next_density = std::max(1.0f, SDL_GetWindowPixelDensity(win));
+        if (ph > 0 && (fabsf(ph / 1080.0f - font_s) > 0.04f * font_s || density != next_density)) {
             font_s = ph / 1080.0f;
-            load_fonts(font_s);
+            density = next_density;
+            load_fonts(font_s, density);
+#ifdef __APPLE__
+            ImGui_ImplMetal_DestroyFontsTexture();
+            ImGui_ImplMetal_CreateFontsTexture(screen_gpu.device);
+#else
             vk_imgui_fonts_rebuild();
+#endif
         }
         static const float clear_col[4] = {0.035f, 0.038f, 0.05f, 1};
+#ifdef __APPLE__
+        if (!screen_gpu.begin(clear_col)) { SDL_Delay(16); continue; }
+#else
         if (!vk_frame_begin(clear_col)) { SDL_Delay(16); continue; }
         ImGui_ImplVulkan_NewFrame();
+#endif
         ImGui_ImplSDL3_NewFrame();
         {   // LARECOMP_LAUNCHER_KEYS=<frame>:<up|down|left|right|a|b|lb|rb>,... (test): controller presses, one frame each
             static const char *keys = getenv("LARECOMP_LAUNCHER_KEYS");
@@ -1509,10 +1558,17 @@ extern "C" const char *fast_launcher_run(const char *root) {
         ImGui::End();
         ImGui::PopFont();
         ImGui::Render();
-        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)vk_frame_cmd());
         bool shot = shot_at && !upd_now && ++frame == shot_at;
+#ifdef __APPLE__
+        screen_gpu.end(shot);
+#else
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)vk_frame_cmd());
         vk_frame_end(shot ? "build/launcher.png" : NULL);
+#endif
         if (shot) { and_stop(); build_stop(); exit(0); }
+#ifdef __APPLE__
+        } // autoreleasepool
+#endif
     }
     bind_capture_cancel();
     settings_save();
@@ -1532,8 +1588,12 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 SDL_Event e;
                 while (SDL_PollEvent(&e)) ImGui_ImplSDL3_ProcessEvent(&e);
                 static const float dark[4] = {0.02f, 0.022f, 0.03f, 1};
+#ifdef __APPLE__
+                if (!screen_gpu.begin(dark)) { SDL_Delay(16); continue; }
+#else
                 if (!vk_frame_begin(dark)) { SDL_Delay(16); continue; }
                 ImGui_ImplVulkan_NewFrame();
+#endif
                 ImGui_ImplSDL3_NewFrame();
                 ImGui::NewFrame();
                 ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -1541,8 +1601,12 @@ extern "C" const char *fast_launcher_run(const char *root) {
                 ImVec2 ts = F_title->CalcTextSizeA(fs, FLT_MAX, 0, "LOADING");
                 ImGui::GetForegroundDrawList()->AddText(F_title, fs, ImVec2((ds.x - ts.x) * 0.5f, (ds.y - ts.y) * 0.5f), C_ACC, "LOADING");
                 ImGui::Render();
+#ifdef __APPLE__
+                screen_gpu.end(false);
+#else
                 ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)vk_frame_cmd());
                 vk_frame_end(NULL);
+#endif
             }
         };
         loading(2);
@@ -1555,7 +1619,11 @@ extern "C" const char *fast_launcher_run(const char *root) {
         SDL_SyncWindow(win);
         loading(4);
     }
+#ifdef __APPLE__
+    ImGui_ImplMetal_Shutdown();
+#else
     vk_imgui_backend_shutdown();
+#endif
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext(ctx);
     ImGui::SetCurrentContext(prev_ctx);
@@ -1563,4 +1631,3 @@ extern "C" const char *fast_launcher_run(const char *root) {
     if (g_import_thread.joinable()) g_import_thread.join();
     return g_root.c_str();
 }
-#endif

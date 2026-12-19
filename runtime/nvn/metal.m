@@ -2370,7 +2370,35 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
 }
 
 // The game thread's side of a present: the frame counters and the per-frame hooks (input, pacing, test hooks).
+// Fusion does not wait on the emulated vsync event. Limit presentation on the
+// game thread so fixed updates can still catch up when drawing below 60 Hz.
+static void fusion_limit(void) {
+    extern bool game_is_fusion(void), ui_window_focused(void);
+    extern int g_present_interval;
+    extern __thread uint64_t g_blocked_ns;
+    static uint64_t next;
+    static int enabled = -1, scripted;
+    if (enabled < 0) {
+        enabled = !getenv("LARECOMP_NO_FRAME_LIMIT");
+        scripted = getenv("LARECOMP_HIDDEN") || getenv("LARECOMP_WINDOW_SHOT") || getenv("LARECOMP_INPUT");
+    }
+    if (!enabled || !game_is_fusion()) return;
+    uint64_t start = plat_now_ns();
+    while (g_settings.pause_unfocused && !scripted && !ui_window_focused())
+        plat_sleep_until_ns(plat_now_ns() + 20000000ull);
+    int iv = g_present_interval < 1 ? 1 : g_present_interval > 4 ? 4 : g_present_interval;
+    uint64_t step = 16666667ull * iv;
+    int cap = g_settings.fusion_fps_cap;
+    if (!g_settings.frame_interp && cap >= 30 && cap < 60 && step < 1000000000ull / cap)
+        step = 1000000000ull / cap;
+    uint64_t now = plat_now_ns();
+    if (now < next) { plat_sleep_until_ns(next); now = plat_now_ns(); }
+    next = (now > next + 2000000ull ? now : next) + step;
+    g_blocked_ns += now - start;
+}
+
 static void present_hooks(void) {
+    fusion_limit();
     total_frames++;
     g_frame_counter++;
     pace_frame();  // (pace.c: the game's 30 fps mode when frames don't fit 60)
@@ -2433,7 +2461,7 @@ void ui_window_init(void) {
     if (getenv("LARECOMP_HIDDEN")) wflags |= SDL_WINDOW_HIDDEN;
     // (tests) LARECOMP_NO_ACTIVATE=1: a visible window that doesn't take the focus; LARECOMP_WINDOW_POS=<x>,<y>
     if (getenv("LARECOMP_NO_ACTIVATE")) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
-    window = SDL_CreateWindow("LAS Recomp", win_w, win_h, wflags);
+    window = SDL_CreateWindow("FAST Fusion Recomp", win_w, win_h, wflags);
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     if (getenv("LARECOMP_WINDOW_POS")) {
         int x = 0, y = 0;

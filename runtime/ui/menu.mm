@@ -311,7 +311,7 @@ bool menu_handle_event(const SDL_Event *e) {
             if (!typing) set_open(!g_open.load());  // (Esc with the menu open goes to ImGui below: it cancels a field)
             return true;
         }
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
         if (e->key.scancode == SDL_SCANCODE_F10 && !typing && game_is_fusion()) {
             // Respect custom bindings saved before the shortcut was introduced.
             bool bound = false;
@@ -797,7 +797,7 @@ static void fusion_display_options(void) {
     i = res_get();
     if (opt_preview("Internal resolution", &i, k_res, resolution_count, 0, "Lower the rendering resolution for a lighter GPU load.")) res_set(i);
     i = ups_get();
-    if (opt_preview("Upscaler", &i, k_ups, 3, 0, "Scale the rendered image to the window. AMD FSR 1 adds sharpening.")) ups_set(i);
+    if (opt_preview("Upscaler", &i, k_ups, 3, 0, upscale_help)) ups_set(i);
     opt_section("Effects");
     opt_toggle("Motion blur", &g_settings.motion_blur, true, "Blur fast movement.");
     opt_toggle("Vignette", &g_settings.vignette, true, "Darken the edges of the picture.");

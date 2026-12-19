@@ -30,10 +30,10 @@ static void res_set(int i) {
     g_settings.dyn_res = false;
     g_settings.res_mode = resolution_modes[i];
 }
-static int ups_get() { return g_settings.upscaler_auto ? 0 : g_settings.upscaler == UPSCALE_FSR1 ? 2 : 1; }
+static int ups_get() { return g_settings.upscaler_auto ? 0 : g_settings.upscaler == UPSCALE_SHARP ? 2 : 1; }
 static void ups_set(int i) {
     g_settings.upscaler_auto = i == 0;
-    g_settings.upscaler = i == 0 ? g_default_upscaler : i == 2 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
+    g_settings.upscaler = i == 0 ? g_default_upscaler : i == 2 ? UPSCALE_SHARP : UPSCALE_BILINEAR;
     g_settings.antialias = g_settings.upscaler == UPSCALE_BILINEAR ? AA_SMAA : AA_OFF;  // (anti-aliasing follows the upscaler)
 }
 static int overlay_get() { return g_settings.show_fps == FPS_OFF ? 0 : g_settings.fps_advanced ? 2 : 1; }
@@ -44,7 +44,13 @@ static void overlay_set(int i) {
 }
 static void overlay_cycle() { overlay_set((overlay_get() + 1) % 3); }
 const char *const k_res[] = {"Match window", "85%", "75%", "Two thirds", "50%", "25%", "2x supersampling"};
+#ifdef __APPLE__
+const char *const k_ups[] = {"Auto", "Bilinear", "MetalFX"};
+static const char *const upscale_help = "MetalFX scales the image up when rendering below the window resolution.";
+#else
 const char *const k_ups[] = {"Auto", "Bilinear", "AMD FSR 1"};
+static const char *const upscale_help = "Scale the rendered image to the window. AMD FSR 1 adds sharpening.";
+#endif
 const char *const k_overlay[] = {"Off", "Frame rate", "Detailed"};
 static const char *const k_rates[] = {"Display refresh", "60 FPS", "50 FPS", "48 FPS", "45 FPS", "40 FPS", "36 FPS", "30 FPS"};
 static const int k_caps[] = {0, 0, 50, 48, 45, 40, 36, 30};

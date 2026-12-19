@@ -29,7 +29,7 @@ jobs:
       - name: Build SDL, FFmpeg and fetch the compiler
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
-          make deps > "$RUNNER_TEMP/deps.log" || { tail -80 "$RUNNER_TEMP/deps.log"; exit 1; }
+          bash tools/build_deps_macos.sh > "$RUNNER_TEMP/deps.log" || { tail -80 "$RUNNER_TEMP/deps.log"; exit 1; }
           tools/fetch_zig.sh
       - uses: actions/cache/save@v4
         if: steps.deps.outputs.cache-hit != 'true'
@@ -40,5 +40,36 @@ jobs:
             build/deps/python
             build/zig
           key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build the Opus decoder
+        run: bash tools/mac_opus.sh
       - name: Compile native runtime and Metal launcher
-        run: make -j3 -k MACOS_MIN=15.0 B=build/mac15 DEPS="$PWD/build/deps" build/mac15/lasrecomp
+        run: make -j3 -k IOSEXPORT=0 MACOS_MIN=15.0 B=build/mac15 DEPS="$PWD/build/deps" build/mac15/lasrecomp
+      - name: Freeze the compiler front end and package the test app
+        run: |
+          build/deps/python/bin/python3.12 -m venv build/mac-tools
+          build/mac-tools/bin/python -m pip install pyinstaller==6.22.3 capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5
+          build/mac-tools/bin/python -m PyInstaller --noconfirm --clean --log-level WARN --distpath build/helper --workpath build/pyinstaller tools/lasgen.spec
+          make IOSEXPORT=0 app
+      - name: Check arm64, signature, helpers and empty setup
+        run: |
+          app="$PWD/build/FAST Fusion.app"
+          exe="$app/Contents/MacOS/lasrecomp"
+          res="$app/Contents/Resources"
+          codesign --verify --strict --verbose "$app"
+          test "$(lipo -archs "$exe")" = arm64
+          plutil -lint "$app/Contents/Info.plist"
+          "$res/lasgen/lasgen" --help
+          "$res/zig/zig" version
+          export LARECOMP_DATA_ROOT="$RUNNER_TEMP/Empty Profile"
+          mkdir -p "$LARECOMP_DATA_ROOT"
+          status=0
+          "$exe" --prepare --game="$RUNNER_TEMP/no-game" > "$RUNNER_TEMP/test.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/test.log"
+          test "$status" = 2
+          grep 'wrong-input game' "$RUNNER_TEMP/test.log"
+          ditto -c -k --keepParent "$app" build/FASTFusion-macOS-arm64-test.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FASTFusion-macOS-arm64-test
+          path: build/FASTFusion-macOS-arm64-test.zip
+          retention-days: 5
